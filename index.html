@@ -652,10 +652,10 @@ function gaugeSVG(s, i){
   return `<svg viewBox="0 0 200 200" class="gface" id="gf_${i}">
     <defs><radialGradient id="fg${i}" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#1c232c"/><stop offset="1" stop-color="#07090c"/></radialGradient>
       <filter id="gl${i}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.4" result="b"/><feComponentTransfer in="b" result="b2"><feFuncA type="linear" slope="0.7"/></feComponentTransfer><feMerge><feMergeNode in="b2"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
-      <filter id="hl${i}" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="3"/></filter>
+      <filter id="hl${i}" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="2.6" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/></feMerge></filter>
       <filter id="ng${i}" x="-20%" y="-50%" width="140%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="2" flood-color="#ff3b30" flood-opacity=".55"/></filter></defs>
     <circle class="bezel" cx="100" cy="100" r="97" fill="#0d1116" stroke="#3a4350" stroke-width="2.5"/>
-    <circle class="halo" cx="100" cy="100" r="96" fill="none" stroke="transparent" stroke-width="4" opacity=".65" filter="url(#hl${i})"/>
+    <circle class="halo" cx="100" cy="100" r="96" fill="none" stroke="transparent" stroke-width="5.5" opacity=".95" filter="url(#hl${i})"/>
     <circle cx="100" cy="100" r="93" fill="url(#fg${i})"/>
     ${z}${ticks}${labels}
     <g>${ICONS[s.id]
