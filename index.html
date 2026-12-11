@@ -48,6 +48,48 @@
   .hint{font-size:13px;color:var(--muted);line-height:1.45}
   .hint code{color:var(--fg)}
   [hidden]{display:none!important}
+
+  /* ---------- Querformat Handy (Pixel 7a: ~915×412) ---------- */
+  @media (orientation:landscape) and (max-height:520px){
+    header{flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:6px max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left))}
+    h1{font-size:15px;white-space:nowrap}
+    #status{font-size:12px;white-space:nowrap}
+    button{padding:7px 10px;font-size:13px;white-space:nowrap}
+    main{grid-template-columns:repeat(5,1fr);gap:8px;padding:8px max(10px,env(safe-area-inset-right)) 8px max(10px,env(safe-area-inset-left))}
+    .group{margin:2px 2px -3px;font-size:11px}
+    .tile{min-height:80px;padding:9px 10px;border-radius:12px}
+    .val{font-size:27px;margin-top:2px}
+    .bar{margin-top:7px}
+    .gauge svg{width:118px;height:83px}
+    .gauge .val{font-size:38px}
+    .panel{margin:0 max(10px,env(safe-area-inset-left)) 10px}
+  }
+
+  /* ---------- Fahrmodus mit Rundinstrumenten ---------- */
+  #drive{position:fixed;inset:0;z-index:20;background:#000;display:grid;gap:4px;
+    padding:6px max(8px,env(safe-area-inset-right)) 6px max(8px,env(safe-area-inset-left))}
+  #drive .slot{position:relative;display:flex;align-items:center;justify-content:center;min-width:0;min-height:0}
+  #drive .slot svg{width:100%;height:100%;max-width:100%;max-height:100%}
+  #drive.l24{grid-template-columns:1fr 1.9fr 1.9fr 1fr;grid-template-rows:1fr 1fr}
+  #drive.l24 .slot:nth-child(1){grid-column:2;grid-row:1/3} #drive.l24 .slot:nth-child(2){grid-column:3;grid-row:1/3}
+  #drive.l24 .slot:nth-child(3){grid-column:1;grid-row:1} #drive.l24 .slot:nth-child(4){grid-column:1;grid-row:2}
+  #drive.l24 .slot:nth-child(5){grid-column:4;grid-row:1} #drive.l24 .slot:nth-child(6){grid-column:4;grid-row:2}
+  #drive.l2{grid-template-columns:1fr 1fr} #drive.l3{grid-template-columns:repeat(3,1fr)}
+  #drive.l4{grid-template-columns:repeat(4,1fr)} #drive.l6{grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr}
+  #drive.edit .slot{outline:2px dashed var(--accent);outline-offset:-3px;border-radius:12px;cursor:pointer}
+  #drive.edit .slot::after{content:'antippen zum Ändern';position:absolute;bottom:4px;font-size:11px;color:var(--accent)}
+  .needle{transition:transform .35s cubic-bezier(.3,.7,.4,1)}
+  .gface.crit .bezel{stroke:var(--crit);animation:blink 1s infinite} .gface.warn .bezel{stroke:var(--warn)}
+  .gface.na{opacity:.35}
+  @keyframes blink{50%{stroke-opacity:.25}}
+  #dtools{position:fixed;z-index:21;top:max(6px,env(safe-area-inset-top));right:max(8px,env(safe-area-inset-right));display:flex;gap:6px;align-items:center}
+  #dtools button{background:rgba(27,36,48,.55);padding:5px 9px;font-size:13px;opacity:.8}
+  #dstat{position:fixed;z-index:21;top:max(8px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}
+  #picker{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:16px}
+  #picker .box{background:var(--card);border:1px solid #2a3646;border-radius:14px;padding:12px;max-height:100%;overflow:auto;width:min(720px,100%)}
+  #picker h2{font-size:15px;margin:0 0 10px}
+  #picker .opts{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px}
+  #picker .opts button{text-align:left} #picker .opts button.sel{border-color:var(--accent);color:var(--accent)}
 </style>
 </head>
 <body>
@@ -55,6 +97,7 @@
   <h1>Explorer Dash</h1>
   <div id="status"><span id="dot"></span><span id="statusText">Nicht verbunden</span></div>
   <button id="btnConnect" class="primary">Verbinden</button>
+  <button id="btnDrive">🚗 Fahrmodus</button>
   <button id="btnDemo">Demo</button>
   <button id="btnRec" disabled>● Aufzeichnen</button>
   <button id="btnDtc" disabled>Fehlercodes</button>
@@ -78,6 +121,15 @@
   <pre id="log"></pre>
 </section>
 
+<div id="drive" hidden></div>
+<div id="dstat" hidden><span id="ddot"></span><span id="dstatText"></span></div>
+<div id="dtools" hidden>
+  <button id="dLayout" title="Layout wechseln">⊞</button>
+  <button id="dEdit" title="Anzeigen belegen">✎</button>
+  <button id="dExit">✕</button>
+</div>
+<div id="picker" hidden><div class="box"><h2 id="pickTitle">Anzeige wählen</h2><div class="opts" id="pickOpts"></div></div></div>
+
 <script>
 'use strict';
 /* =========================================================================
@@ -89,37 +141,39 @@
 // ---------- Sensor-Definitionen ----------------------------------------
 // pid: Mode-01-PID (hex). f: Umrechnung aus Datenbytes. fast: jede Runde lesen,
 // sonst jede 5. Runde. warnHi/critHi/warnLo/critLo: Farbschwellen.
+// Rundinstrumente (Fahrmodus): gmin/gmax = Skalenbereich, cold = blauer Bereich darunter,
+// normal = grüner Bereich [von,bis], ldiv = Skalenbeschriftung teilen (Drehzahl x1000).
 const SENSORS = [
   {g:'Fahrt'},
-  {id:'rpm',   name:'Drehzahl',        unit:'U/min', pid:'0C', f:(a,b)=>(a*256+b)/4, min:0, max:6500, warnHi:5500, critHi:6200, dec:0, fast:true, gauge:true},
-  {id:'speed', name:'Geschwindigkeit', unit:'km/h',  pid:'0D', f:a=>a, min:0, max:200, dec:0, fast:true, gauge:true},
+  {id:'rpm',   name:'Drehzahl',        unit:'U/min', pid:'0C', f:(a,b)=>(a*256+b)/4, min:0, max:6500, gmax:7000, ldiv:1000, gunit:'x1000 U/min', warnHi:5500, critHi:6200, dec:0, fast:true, gauge:true},
+  {id:'speed', name:'Geschwindigkeit', short:'Tempo', unit:'km/h',  pid:'0D', f:a=>a, min:0, max:200, dec:0, fast:true, gauge:true},
 
   {g:'Temperaturen'},
-  {id:'coolant', name:'Kühlmittel',        unit:'°C', pid:'05', f:a=>a-40, min:-20, max:130, warnHi:105, critHi:112, dec:0},
-  {id:'tft',     name:'Getriebeöl (6F50)', unit:'°C', ford:true, min:-20, max:150, warnHi:105, critHi:120, dec:0, badge:'Ford'},
-  {id:'oil',     name:'Motoröl',           unit:'°C', pid:'5C', f:a=>a-40, min:-20, max:150, warnHi:125, critHi:135, dec:0},
+  {id:'coolant', name:'Kühlmittel',        unit:'°C', pid:'05', f:a=>a-40, min:-20, max:130, gmin:40, cold:70, normal:[80,102], warnHi:105, critHi:112, dec:0},
+  {id:'tft',     name:'Getriebeöl (6F50)', short:'Getriebeöl', unit:'°C', ford:true, min:-20, max:150, gmin:20, cold:50, normal:[60,100], warnHi:105, critHi:120, dec:0, badge:'Ford'},
+  {id:'oil',     name:'Motoröl',           unit:'°C', pid:'5C', f:a=>a-40, min:-20, max:150, gmin:40, cold:70, normal:[80,120], warnHi:125, critHi:135, dec:0},
   {id:'iat',     name:'Ansaugluft',        unit:'°C', pid:'0F', f:a=>a-40, min:-20, max:80, warnHi:60, dec:0},
-  {id:'ambient', name:'Außentemperatur',   unit:'°C', pid:'46', f:a=>a-40, min:-20, max:45, dec:0},
+  {id:'ambient', name:'Außentemperatur', short:'Außen', unit:'°C', pid:'46', f:a=>a-40, min:-20, max:45, cold:3, dec:0},
 
   {g:'Elektrik'},
-  {id:'vbat', name:'Batterie (am Adapter)', unit:'V', at:'ATRV', min:10, max:16, warnLo:12.2, critLo:11.6, warnHi:14.9, critHi:15.3, dec:2},
-  {id:'vecu', name:'Steuergerät-Spannung',  unit:'V', pid:'42', f:(a,b)=>(a*256+b)/1000, min:10, max:16, warnLo:12.2, critLo:11.6, warnHi:14.9, critHi:15.3, dec:2},
+  {id:'vbat', name:'Batterie (am Adapter)', short:'Batterie', unit:'V', at:'ATRV', min:10, max:16, normal:[13.2,14.8], warnLo:12.2, critLo:11.6, warnHi:14.9, critHi:15.3, dec:1},
+  {id:'vecu', name:'Steuergerät-Spannung',  short:'PCM-Spannung', unit:'V', pid:'42', f:(a,b)=>(a*256+b)/1000, min:10, max:16, normal:[13.2,14.8], warnLo:12.2, critLo:11.6, warnHi:14.9, critHi:15.3, dec:1},
 
   {g:'Motor'},
   {id:'load',     name:'Motorlast',       unit:'%',   pid:'04', f:a=>a*100/255, min:0, max:100, dec:0, fast:true},
   {id:'throttle', name:'Drosselklappe',   unit:'%',   pid:'11', f:a=>a*100/255, min:0, max:100, dec:0, fast:true},
   {id:'maf',      name:'Luftmasse',       unit:'g/s', pid:'10', f:(a,b)=>(a*256+b)/100, min:0, max:200, dec:1, fast:true},
-  {id:'cons',     name:'Verbrauch',       unit:'',    calc:true, min:0, max:30, dec:1},
-  {id:'map',      name:'Saugrohrdruck',   unit:'kPa', pid:'0B', f:a=>a, min:0, max:110, dec:0},
-  {id:'timing',   name:'Zündzeitpunkt',   unit:'°',   pid:'0E', f:a=>a/2-64, min:-10, max:50, dec:1},
-  {id:'fuel',     name:'Tankinhalt',      unit:'%',   pid:'2F', f:a=>a*100/255, min:0, max:100, warnLo:15, critLo:8, dec:0},
-  {id:'runtime',  name:'Laufzeit seit Start', unit:'', pid:'1F', f:(a,b)=>a*256+b, min:0, max:3600, fmt:'time'},
+  {id:'cons',     name:'Verbrauch',       unit:'',    gunit:'L/100 km', calc:true, min:0, max:30, dec:1},
+  {id:'map',      name:'Saugrohrdruck',   short:'Saugrohr', unit:'kPa', pid:'0B', f:a=>a, min:0, max:110, dec:0},
+  {id:'timing',   name:'Zündzeitpunkt',   short:'Zündung', unit:'°',   pid:'0E', f:a=>a/2-64, min:-10, max:50, dec:1},
+  {id:'fuel',     name:'Tankinhalt',      short:'Tank', unit:'%',   pid:'2F', f:a=>a*100/255, min:0, max:100, warnLo:15, critLo:8, dec:0},
+  {id:'runtime',  name:'Laufzeit seit Start', unit:'', pid:'1F', f:(a,b)=>a*256+b, min:0, max:3600, fmt:'time', noGauge:true},
 
   {g:'Gemisch (Kraftstofftrimm)'},
-  {id:'stft1', name:'STFT Bank 1', unit:'%', pid:'06', f:a=>(a-128)*100/128, min:-25, max:25, warnHi:15, warnLo:-15, dec:1, center:true},
-  {id:'ltft1', name:'LTFT Bank 1', unit:'%', pid:'07', f:a=>(a-128)*100/128, min:-25, max:25, warnHi:10, warnLo:-10, critHi:20, critLo:-20, dec:1, center:true},
-  {id:'stft2', name:'STFT Bank 2', unit:'%', pid:'08', f:a=>(a-128)*100/128, min:-25, max:25, warnHi:15, warnLo:-15, dec:1, center:true},
-  {id:'ltft2', name:'LTFT Bank 2', unit:'%', pid:'09', f:a=>(a-128)*100/128, min:-25, max:25, warnHi:10, warnLo:-10, critHi:20, critLo:-20, dec:1, center:true},
+  {id:'stft1', name:'STFT Bank 1', unit:'%', pid:'06', f:a=>(a-128)*100/128, min:-25, max:25, normal:[-10,10], warnHi:15, warnLo:-15, dec:1, center:true},
+  {id:'ltft1', name:'LTFT Bank 1', unit:'%', pid:'07', f:a=>(a-128)*100/128, min:-25, max:25, normal:[-8,8], warnHi:10, warnLo:-10, critHi:20, critLo:-20, dec:1, center:true},
+  {id:'stft2', name:'STFT Bank 2', unit:'%', pid:'08', f:a=>(a-128)*100/128, min:-25, max:25, normal:[-10,10], warnHi:15, warnLo:-15, dec:1, center:true},
+  {id:'ltft2', name:'LTFT Bank 2', unit:'%', pid:'09', f:a=>(a-128)*100/128, min:-25, max:25, normal:[-8,8], warnHi:10, warnLo:-10, critHi:20, critLo:-20, dec:1, center:true},
 ];
 const S = Object.fromEntries(SENSORS.filter(s=>s.id).map(s=>[s.id,s]));
 
@@ -197,6 +251,7 @@ function render(){
     if (st.min!=null && s.fmt!=='time' && s.id!=='cons')
       $('mm_'+s.id).textContent = `min ${fmtNum(st.min,s.dec)} · max ${fmtNum(st.max,s.dec)}`;
   }
+  if (!$('drive').hidden) renderDrive();
 }
 
 function setVal(id, v){
@@ -218,7 +273,10 @@ function computeConsumption(){
 }
 
 // ---------- Status & Log ------------------------------------------------
-function status(text, cls){ $('statusText').textContent = text; $('dot').className = cls||''; }
+function status(text, cls){
+  $('statusText').textContent = text; $('dot').className = cls||'';
+  $('dstatText').textContent = text; $('ddot').className = cls||'';
+}
 const logLines = [];
 function log(line){
   logLines.push(new Date().toLocaleTimeString('de-DE')+' '+line);
@@ -472,6 +530,132 @@ function stopDemo(){
 }
 $('btnDemo').onclick = () => demo ? stopDemo() : startDemo();
 $('btnLog').onclick = () => { const p=$('logPanel'); p.hidden=!p.hidden; log('Log geöffnet'); };
+
+// ---------- Fahrmodus: analoge Rundinstrumente ---------------------------
+const GC = {cx:100, cy:100, a0:135, sweep:270};
+const gMin = s => s.gmin ?? s.min, gMax = s => s.gmax ?? s.max;
+function polar(r, deg){ const a=deg*Math.PI/180; return [GC.cx+r*Math.cos(a), GC.cy+r*Math.sin(a)]; }
+function arcD(r, d0, d1){
+  const [x0,y0]=polar(r,d0), [x1,y1]=polar(r,d1);
+  return `M${x0.toFixed(2)} ${y0.toFixed(2)} A${r} ${r} 0 ${d1-d0>180?1:0} 1 ${x1.toFixed(2)} ${y1.toFixed(2)}`;
+}
+function v2deg(s, v){
+  if (v==null || !isFinite(v)) return GC.a0;
+  const f = Math.max(0, Math.min(1, (v-gMin(s))/(gMax(s)-gMin(s))));
+  return GC.a0 + f*GC.sweep;
+}
+function niceStep(range){
+  const raw = range/7, p = Math.pow(10, Math.floor(Math.log10(raw)));
+  for (const m of [1,2,2.5,5,10]) if (m*p >= raw-1e-9) return m*p;
+}
+const ZONE = {cold:'#3b82f6', normal:'#22c55e', warn:'#f5b942', crit:'#ef4444'};
+
+function gaugeSVG(s, i){
+  const lo=gMin(s), hi=gMax(s), step=niceStep(hi-lo);
+  const mant = step/Math.pow(10,Math.floor(Math.log10(step)));
+  const minor = step/(mant===2?4:5), eps=minor/1000;
+  const zone = (a,b,c) => { a=Math.max(lo,a); b=Math.min(hi,b); return b>a ? `<path d="${arcD(86,v2deg(s,a),v2deg(s,b))}" stroke="${c}" stroke-width="7" fill="none"/>` : ''; };
+  let z='';
+  if (s.cold!=null) z+=zone(lo, s.cold, ZONE.cold);
+  if (s.normal) z+=zone(s.normal[0], s.normal[1], ZONE.normal);
+  if (s.warnLo!=null) z+=zone(s.critLo ?? lo, s.warnLo, ZONE.warn);
+  if (s.critLo!=null) z+=zone(lo, s.critLo, ZONE.crit);
+  if (s.warnHi!=null) z+=zone(s.warnHi, s.critHi ?? hi, ZONE.warn);
+  if (s.critHi!=null) z+=zone(s.critHi, hi, ZONE.crit);
+  let ticks='', labels='';
+  for (let v=Math.ceil((lo-eps)/minor)*minor; v<=hi+eps; v+=minor){
+    const d=v2deg(s,v), major=Math.abs(v/step-Math.round(v/step))<1e-6;
+    const [x0,y0]=polar(82,d), [x1,y1]=polar(major?69:76,d);
+    ticks+=`<line x1="${x0.toFixed(2)}" y1="${y0.toFixed(2)}" x2="${x1.toFixed(2)}" y2="${y1.toFixed(2)}" stroke="${major?'#f2f5f8':'#8a99ab'}" stroke-width="${major?2.4:1.1}"/>`;
+    if (major){
+      const [lx,ly]=polar(58,d);
+      const txt = String(+(v/(s.ldiv||1)).toFixed(2)).replace('.',',');
+      labels+=`<text x="${lx.toFixed(1)}" y="${ly.toFixed(1)}" font-size="${txt.length>3?9.5:11.5}" fill="#f2f5f8" text-anchor="middle" dominant-baseline="central" font-weight="600">${txt}</text>`;
+    }
+  }
+  const name = s.short || s.name;
+  return `<svg viewBox="0 0 200 200" class="gface" id="gf_${i}">
+    <defs><radialGradient id="fg${i}" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#1c232c"/><stop offset="1" stop-color="#07090c"/></radialGradient></defs>
+    <circle class="bezel" cx="100" cy="100" r="97" fill="#0d1116" stroke="#3a4350" stroke-width="3"/>
+    <circle cx="100" cy="100" r="93" fill="url(#fg${i})"/>
+    ${z}${ticks}${labels}
+    <text x="100" y="${s.ldiv?72:76}" font-size="10.5" fill="#8a99ab" text-anchor="middle">${name}</text>
+    ${s.ldiv?`<text x="100" y="84" font-size="8" fill="#6b7a8c" text-anchor="middle">${s.gunit}</text>`:''}
+    <rect x="73" y="138" width="54" height="22" rx="5" fill="#03060a" stroke="#26313f"/>
+    <text id="gd_${i}" x="100" y="149.5" font-size="14.5" font-weight="700" fill="#f2f5f8" text-anchor="middle" dominant-baseline="central" style="font-variant-numeric:tabular-nums">–</text>
+    ${s.ldiv?'':`<text x="100" y="173" font-size="9.5" fill="#8a99ab" text-anchor="middle">${s.gunit||s.unit}</text>`}
+    <g class="needle" id="gn_${i}" style="transform-origin:100px 100px;transform:rotate(${GC.a0}deg)">
+      <path d="M86 98.6 L181 99.6 L181 100.4 L86 101.4 Z" fill="#ff3b30"/>
+    </g>
+    <circle cx="100" cy="100" r="8.5" fill="#1e252e" stroke="#4a5563" stroke-width="1.5"/>
+    <circle cx="100" cy="100" r="3" fill="#0b0f14"/>
+  </svg>`;
+}
+
+const LAYOUTS = {'24':'2 groß + 4 klein', '2':'2 Instrumente', '3':'3 Instrumente', '4':'4 Instrumente', '6':'6 Instrumente'};
+const LAYOUT_N = {'24':6, '2':2, '3':3, '4':4, '6':6};
+const DEFAULT_SLOTS = {
+  '24':['speed','rpm','coolant','tft','vbat','fuel'], '2':['speed','rpm'], '3':['rpm','coolant','tft'],
+  '4':['speed','rpm','coolant','vbat'], '6':['speed','rpm','coolant','tft','vbat','fuel'] };
+function loadCfg(){
+  const cfg = {layout:'24', slots:JSON.parse(JSON.stringify(DEFAULT_SLOTS))};
+  try{
+    const c = JSON.parse(localStorage.getItem('explorerDashCfg')||'null');
+    if (c && LAYOUTS[c.layout]) cfg.layout=c.layout;
+    for (const k in LAYOUTS) if (Array.isArray(c?.slots?.[k]) && c.slots[k].length===LAYOUT_N[k] && c.slots[k].every(id=>S[id])) cfg.slots[k]=c.slots[k];
+  }catch(e){}
+  return cfg;
+}
+function saveCfg(){ try{ localStorage.setItem('explorerDashCfg', JSON.stringify(cfg)); }catch(e){} }
+let cfg = loadCfg(), editing=false;
+
+function buildDrive(){
+  const d=$('drive'), slots=cfg.slots[cfg.layout];
+  d.className = 'l'+cfg.layout + (editing?' edit':'');
+  d.innerHTML = slots.map((id,i)=>`<div class="slot" data-i="${i}">${gaugeSVG(S[id], i)}</div>`).join('');
+  d.querySelectorAll('.slot').forEach(el=>el.onclick=()=>{ if (editing) openPicker(+el.dataset.i); });
+  $('dLayout').textContent = editing ? '⊞ '+LAYOUTS[cfg.layout] : '⊞';
+  renderDrive();
+}
+function renderDrive(){
+  cfg.slots[cfg.layout].forEach((id,i)=>{
+    const s=S[id], st=state[id], v=st.v, n=$('gn_'+i); if (!n) return;
+    n.style.transform = `rotate(${v2deg(s, v)}deg)`;
+    $('gd_'+i).textContent = !st.supported ? 'n/v' : fmtNum(v, s.dec);
+    const f=$('gf_'+i), lv=level(s,v);
+    f.classList.toggle('warn', lv==='warn'); f.classList.toggle('crit', lv==='crit'); f.classList.toggle('na', !st.supported);
+  });
+}
+function openPicker(i){
+  const cur = cfg.slots[cfg.layout][i];
+  $('pickTitle').textContent = `Anzeige ${i+1} belegen`;
+  $('pickOpts').innerHTML = SENSORS.filter(s=>s.id && !s.noGauge)
+    .map(s=>`<button data-id="${s.id}" class="${s.id===cur?'sel':''}">${s.name}${state[s.id].supported?'':' (n/v)'}</button>`).join('');
+  $('pickOpts').querySelectorAll('button').forEach(b=>b.onclick=e=>{
+    e.stopPropagation(); cfg.slots[cfg.layout][i]=b.dataset.id; saveCfg(); $('picker').hidden=true; buildDrive();
+  });
+  $('picker').hidden=false;
+}
+$('picker').onclick = e => { if (e.target.id==='picker') $('picker').hidden=true; };
+
+async function enterDrive(){
+  ['drive','dtools','dstat'].forEach(id=>$(id).hidden=false);
+  editing=false; $('dEdit').textContent='✎'; buildDrive();
+  try{ await document.documentElement.requestFullscreen({navigationUI:'hide'}); }catch(e){}
+  try{ await screen.orientation.lock('landscape'); }catch(e){}
+  keepAwake();
+}
+async function exitDrive(){
+  ['drive','dtools','dstat','picker'].forEach(id=>$(id).hidden=true);
+  try{ screen.orientation.unlock(); }catch(e){}
+  try{ if (document.fullscreenElement) await document.exitFullscreen(); }catch(e){}
+}
+$('btnDrive').onclick = enterDrive;
+$('dExit').onclick = exitDrive;
+$('dEdit').onclick = () => { editing=!editing; $('dEdit').textContent = editing?'✓ Fertig':'✎'; buildDrive(); };
+$('dLayout').onclick = () => {
+  const keys=Object.keys(LAYOUTS); cfg.layout = keys[(keys.indexOf(cfg.layout)+1)%keys.length]; saveCfg(); buildDrive();
+};
 
 // ---------- Start -------------------------------------------------------
 if (!navigator.bluetooth) $('nobt').hidden=false;
