@@ -1,0 +1,47 @@
+# Explorer Dash – OBD2-Dashboard
+
+Web-App (PWA) für Chrome auf Android. Spricht über **Web Bluetooth** direkt mit dem
+**Veepeak OBDCheck BLE** (ELM327, BLE-Service `FFF0`).
+
+## Voraussetzungen
+- Android-Handy mit **Chrome** (nicht Samsung Internet/Firefox)
+- Auslieferung über **HTTPS** – Web Bluetooth funktioniert nicht über `http://` oder `file://`
+- Car Scanner vorher **schließen** – der BLE-Adapter akzeptiert nur eine Verbindung
+- Adapter **nicht** in den Android-Bluetooth-Einstellungen koppeln; die App verbindet selbst
+
+## Hosting (eine Variante wählen)
+| Variante | Aufwand |
+|---|---|
+| **GitHub Pages**: Repo anlegen, Dateien hochladen, Settings → Pages → Branch `main` | 5 Min., kostenlos |
+| **Netlify Drop** (app.netlify.com/drop): Ordner per Drag & Drop hochladen | 2 Min. |
+| **Homelab**: Ordner hinter den Reverse-Proxy mit gültigem Zertifikat legen (nginx/Caddy/Traefik, statische Dateien) | im Auto nur mit Mobilfunk erreichbar → danach greift der Offline-Cache |
+
+Dank Service Worker läuft die App nach dem ersten Laden auch **offline**.
+
+## Installation auf dem Handy
+1. URL in Chrome öffnen → Menü ⋮ → **„Zum Startbildschirm hinzufügen“ / „App installieren“**
+2. Zündung an (oder Motor laufen lassen), App öffnen → **Verbinden** → Gerät `VEEPEAK`/`OBDBLE` wählen
+3. Standortberechtigung/Bluetooth-Berechtigung erlauben (Android verlangt das für BLE-Scans)
+
+## Funktionen
+- Live-Werte: Drehzahl, Tempo, Kühlmittel, **Getriebeöl (Ford-PID 22 1E1C)**, Motoröl*, Ansaugluft,
+  Außentemp., Batteriespannung (Adapter + PCM), Last, Drosselklappe, MAF, Verbrauch (aus MAF berechnet),
+  Saugrohrdruck, Zündzeitpunkt, Tank, Laufzeit, Kraftstofftrimm Bank 1/2
+- Nicht unterstützte PIDs werden automatisch erkannt und ausgegraut (`n/v`)
+- Farbige Warnschwellen (gelb/rot), min/max seit Verbindungsaufbau
+- **Fehlercodes** lesen (Mode 03 gespeichert + Mode 07 vorläufig) – nur lesen, kein Löschen
+- **CSV-Aufzeichnung** (Semikolon, Dezimalkomma → direkt Excel-tauglich), 2 Werte/Sek.
+- **Log**: Rohkommunikation mit dem Adapter zur Fehlersuche
+- Bildschirm bleibt während der Verbindung an (Wake Lock)
+- Demo-Modus zum Testen ohne Auto
+
+\* Motoröltemperatur (PID 5C) wird vom 2012er PCM vermutlich nicht geliefert → `n/v`.
+
+## Getriebeöltemperatur – bitte gegenprüfen
+Die Ford-PID `22 1E1C` (Formel: vorzeichenbehaftet 16 Bit / 16 = °C) wird zuerst am PCM (`7E0`),
+dann am TCM (`7E1`) abgefragt. Nach 15–20 Min. Fahrt sollte der Wert grob im Bereich
+70–95 °C liegen und ähnlich wie Car Scanners Ford-Wert sein. Wenn er unplausibel ist, im Log nach
+`221E1C` schauen und die Formel in `readSensor()` anpassen.
+
+## Grenzwerte anpassen
+In `index.html` oben im Array `SENSORS`: `warnHi`, `critHi`, `warnLo`, `critLo`.
