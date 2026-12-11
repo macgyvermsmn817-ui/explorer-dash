@@ -166,7 +166,7 @@
 const SENSORS = [
   {g:'Fahrt'},
   {id:'rpm',   name:'Drehzahl',        unit:'U/min', pid:'0C', f:(a,b)=>(a*256+b)/4, min:0, max:6500, gmax:7000, ldiv:1000, gunit:'x1000 U/min', normal:[1200,3000], warnHi:5500, critHi:6200, dec:0, fast:true, gauge:true},
-  {id:'speed', name:'Geschwindigkeit', short:'Tempo', unit:'km/h',  pid:'0D', f:a=>a, min:0, max:200, gmax:220, major:20, mid:10, minor:5, mph:true, ring:true, ideal:[45,55], dec:0, fast:true, gauge:true},
+  {id:'speed', name:'Geschwindigkeit', short:'Tempo', unit:'km/h',  pid:'0D', f:a=>a, min:0, max:200, gmax:220, major:20, mid:10, minor:5, mph:true, ring:true, ideal:[[45,55],[95,105],[115,125]], dec:0, fast:true, gauge:true},
 
   {g:'Temperaturen'},
   {id:'coolant', name:'Kühlmittel',        unit:'°C', pid:'05', f:a=>a-40, min:-20, max:130, gmin:40, cold:70, normal:[80,102], warnHi:105, critHi:112, dec:0},
@@ -730,15 +730,15 @@ function renderDrive(){
   });
 }
 // Umrandung: rot/orange bei Warnung, blau wenn kalt, grün im Idealbereich, sonst grau.
-// ideal (nur Umrandung, z. B. Tempo 45–55) hat Vorrang vor normal (grüner Skalenbogen).
+// ideal (nur Umrandung, mehrere Bereiche möglich, z. B. Tempo 45–55, 95–105, 115–125) hat Vorrang vor normal (grüner Skalenbogen).
 const BEZEL_GRAY = '#3a4350';
 function bezelColor(s, v){
   if (v==null || !isFinite(v)) return BEZEL_GRAY;
   const lv = level(s, v);
   if (lv) return ZONE[lv];
   if (s.cold!=null && v < s.cold) return ZONE.cold;
-  const id = s.ideal || s.normal;
-  if (id) return (v>=id[0] && v<=id[1]) ? ZONE.normal : BEZEL_GRAY;
+  const ranges = s.ideal || (s.normal ? [s.normal] : null);   // ideal: Liste von [von,bis]
+  if (ranges) return ranges.some(([a,b]) => v>=a && v<=b) ? ZONE.normal : BEZEL_GRAY;
   return ZONE.normal;   // kein Idealbereich definiert: alles ohne Warnung ist ok
 }
 function barHTML(s, i){
