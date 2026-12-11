@@ -11,7 +11,7 @@
 <style>
   :root{
     --bg:#0b0f14; --card:#141b24; --card2:#1b2430; --fg:#e8eef5; --muted:#8a99ab;
-    --ok:#3ecf8e; --warn:#f5b942; --crit:#ff5d5d; --accent:#4aa3ff; --track:#26313f;
+    --ok:#3ecf8e; --warn:#ff9500; --crit:#ff5d5d; --accent:#4aa3ff; --track:#26313f;
   }
   *{box-sizing:border-box}
   html,body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
@@ -76,7 +76,7 @@
   .dbh .n{font-size:12px;color:var(--muted);margin-right:auto;overflow:hidden;text-overflow:ellipsis}
   .dbh .v{font-size:19px;font-weight:700;font-variant-numeric:tabular-nums}
   .dbh small{font-size:11px;color:var(--muted)}
-  .dtrack{position:relative;height:9px;background:#1a222d;border-radius:5px;margin-top:3px;overflow:hidden}
+  .dtrack{position:relative;height:12px;background:#1a222d;border-radius:5px;margin-top:3px;overflow:hidden}
   .dtrack i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--ok);border-radius:5px;transition:width .3s,left .3s,background .2s}
   .dzones{position:relative;height:3px;margin-top:2px}
   .dzones b{position:absolute;top:0;bottom:0;border-radius:2px}
@@ -174,10 +174,10 @@ const SENSORS = [
   {id:'vecu', name:'Steuergerät-Spannung',  short:'PCM-Spannung', unit:'V', pid:'42', f:(a,b)=>(a*256+b)/1000, min:10, max:16, normal:[13.2,14.8], warnLo:12.2, critLo:11.6, warnHi:14.9, critHi:15.3, dec:1},
 
   {g:'Motor'},
-  {id:'load',     name:'Motorlast',       unit:'%',   pid:'04', f:a=>a*100/255, min:0, max:100, dec:0, fast:true},
+  {id:'load',     name:'Motorlast',       unit:'%',   pid:'04', f:a=>a*100/255, min:0, max:100, warnHi:90, dec:0, fast:true},
   {id:'throttle', name:'Drosselklappe',   unit:'%',   pid:'11', f:a=>a*100/255, min:0, max:100, dec:0, fast:true},
   {id:'maf',      name:'Luftmasse',       unit:'g/s', pid:'10', f:(a,b)=>(a*256+b)/100, min:0, max:200, dec:1, fast:true},
-  {id:'cons',     name:'Verbrauch',       unit:'',    gunit:'L/100 km', calc:true, min:0, max:30, dec:1},
+  {id:'cons',     name:'Verbrauch',       unit:'',    gunit:'L/100 km', calc:true, min:0, max:30, warnHi:16, critHi:22, dec:1},
   {id:'map',      name:'Saugrohrdruck',   short:'Saugrohr', unit:'kPa', pid:'0B', f:a=>a, min:0, max:110, dec:0},
   {id:'timing',   name:'Zündzeitpunkt',   short:'Zündung', unit:'°',   pid:'0E', f:a=>a/2-64, min:-10, max:50, dec:1},
   {id:'fuel',     name:'Tankinhalt',      short:'Tank', unit:'%',   pid:'2F', f:a=>a*100/255, min:0, max:100, warnLo:15, critLo:8, dec:0},
@@ -562,7 +562,7 @@ function niceStep(range){
   const raw = range/7, p = Math.pow(10, Math.floor(Math.log10(raw)));
   for (const m of [1,2,2.5,5,10]) if (m*p >= raw-1e-9) return m*p;
 }
-const ZONE = {cold:'#3b82f6', normal:'#22c55e', warn:'#f5b942', crit:'#ef4444'};
+const ZONE = {cold:'#3b82f6', normal:'#22c55e', warn:'#ff9500', crit:'#ef4444'};
 
 function gaugeSVG(s, i){
   const lo=gMin(s), hi=gMax(s), step=niceStep(hi-lo);
@@ -657,23 +657,14 @@ function renderDrive(){
     const fill=$('bf_'+i), lv=level(s, st.v);
     if (s.center && v!=null){ const c=(0-lo)/(hi-lo); fill.style.left=(Math.min(frac,c)*100)+'%'; fill.style.width=(Math.max(Math.abs(frac-c),.01)*100)+'%'; }
     else { fill.style.left='0'; fill.style.width=(frac*100)+'%'; }
-    fill.style.background = COLORS[lv];
+    fill.style.background = lv ? COLORS[lv] : (s.cold!=null && st.v!=null && st.v<s.cold) ? ZONE.cold : COLORS[''];
     el.classList.toggle('warn', lv==='warn'); el.classList.toggle('crit', lv==='crit'); el.classList.toggle('na', !st.supported);
   });
 }
 function barHTML(s, i){
-  const lo=gMin(s), hi=gMax(s), pos=v=>(Math.max(lo,Math.min(hi,v))-lo)/(hi-lo)*100;
-  const z=(a,b,c)=>{ const l=pos(a), r=pos(b); return r>l?`<b style="left:${l}%;width:${r-l}%;background:${c}"></b>`:''; };
-  let zones='';
-  if (s.cold!=null) zones+=z(lo,s.cold,ZONE.cold);
-  if (s.normal) zones+=z(s.normal[0],s.normal[1],ZONE.normal);
-  if (s.warnLo!=null) zones+=z(s.critLo??lo,s.warnLo,ZONE.warn);
-  if (s.critLo!=null) zones+=z(lo,s.critLo,ZONE.crit);
-  if (s.warnHi!=null) zones+=z(s.warnHi,s.critHi??hi,ZONE.warn);
-  if (s.critHi!=null) zones+=z(s.critHi,hi,ZONE.crit);
   return `<div class="dbar" id="db_${i}" data-b="${i}"><div class="dbh"><span class="n">${s.short||s.name}</span>
     <span class="v" id="bv_${i}">–</span><small id="bu_${i}">${s.gunit||s.unit}</small></div>
-    <div class="dtrack"><i id="bf_${i}"></i></div><div class="dzones">${zones}</div></div>`;
+    <div class="dtrack"><i id="bf_${i}"></i></div></div>`;
 }
 function openPicker(kind, i){
   const list = kind==='bar' ? cfg.bars.ids : cfg.slots[cfg.layout];
