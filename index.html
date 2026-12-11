@@ -570,6 +570,28 @@ $('btnDemo').onclick = () => demo ? stopDemo() : startDemo();
 $('btnLog').onclick = () => { const p=$('logPanel'); p.hidden=!p.hidden; log('Log geöffnet'); };
 
 // ---------- Fahrmodus: analoge Rundinstrumente ---------------------------
+// ---------- Symbole im Kontrollleuchten-Stil (24×24, Linien) ------------
+const GLOW = '#ff9500';
+const THERMO = (x,y,h) => `<path d="M${x-1.5} ${y}a1.5 1.5 0 0 1 3 0v${h}a3 3 0 1 1-3 0z"/><circle cx="${x}" cy="${y+h+2.2}" r="1" fill="${GLOW}"/>`;
+const GEAR = (()=>{ let t=''; for (let k=0;k<8;k++){ const a=k*Math.PI/4, c=Math.cos(a), sn=Math.sin(a);
+  t+=`M${(12+7*c).toFixed(2)} ${(12+7*sn).toFixed(2)}L${(12+9.6*c).toFixed(2)} ${(12+9.6*sn).toFixed(2)}`; }
+  return `<circle cx="12" cy="12" r="7"/><path d="${t}" stroke-width="2.6"/>`; })();
+const ICONS = {
+  coolant: THERMO(12,2.5,8.2)+'<path d="M13.5 5h2.5M13.5 7.5h2.5"/><path d="M2.5 18.5c1.6-1.3 3.2-1.3 4.8 0s3.2 1.3 4.8 0 3.2-1.3 4.8 0 3.2 1.3 4.8 0"/><path d="M2.5 22c1.6-1.3 3.2-1.3 4.8 0s3.2 1.3 4.8 0 3.2-1.3 4.8 0 3.2 1.3 4.8 0"/>',
+  tft: GEAR+'<path d="M11 8.5a1 1 0 0 1 2 0v4.6a2 2 0 1 1-2 0z"/>',
+  oil: '<path d="M1.8 13.5h5l2.2-2.6h6.5l6-3.6v1.8l-5.3 6.4v2.8H3.3a1.5 1.5 0 0 1-1.5-1.5z"/><path d="M6.8 10.9V8.6h4.4M9 8.6V7"/><path d="M1.8 13.5L.6 11.6"/><path d="M21.6 17.6c0 1.1-.7 1.8-1.3 1.8s-1.3-.7-1.3-1.8.7-1.7 1.3-2.8c.6 1.1 1.3 1.7 1.3 2.8z"/>',
+  iat: THERMO(6,3,10)+'<path d="M11 7.5h6.5a2.3 2.3 0 1 0-2.3-2.3"/><path d="M11 12h10"/><path d="M11 16.5h6.5a2.3 2.3 0 1 1-2.3 2.3"/>',
+  ambient: THERMO(7,3,10)+'<path d="M17.5 3v10M13.2 5.5l8.6 5M13.2 10.5l8.6-5"/><path d="M16 3.6l1.5 1.2 1.5-1.2M16 12.4l1.5-1.2 1.5 1.2"/>',
+  vbat: '<rect x="2.5" y="7" width="19" height="12" rx="1.2"/><path d="M6 7V5h3v2M15 7V5h3v2"/><path d="M5.5 13h4M14.5 13h4M16.5 11v4"/>',
+  vecu: '<rect x="6" y="6" width="12" height="12" rx="1"/><path d="M9 3v3M12 3v3M15 3v3M9 18v3M12 18v3M15 18v3M3 9h3M3 12h3M3 15h3M18 9h3M18 12h3M18 15h3"/><path d="M13 8.5l-3 4h3.5l-2.5 3.5"/>',
+  fuel: '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M2.5 21h13"/><rect x="6.5" y="5.5" width="5" height="4.5" rx=".5"/><path d="M14 9h2a1.6 1.6 0 0 1 1.6 1.6v6a1.4 1.4 0 0 0 2.8 0V8.2L18 5.5"/>',
+  cons: '<path d="M12 2.5c3 4.2 6.2 7.5 6.2 11a6.2 6.2 0 0 1-12.4 0c0-3.5 3.2-6.8 6.2-11z"/><path d="M9.2 14.2a2.8 2.8 0 0 0 2.8 2.8"/>',
+  load: '<path d="M2.5 10.5v6M2.5 13.5h2.5M5 10h2.5l2-2.5h7l2 2.5h1v-1.5h2.5v8h-2.5V15h-1l-2 3H8.5L5 15z"/><path d="M10 7.5V5.5h5.5v2M8.5 5.5h8.5"/>',
+  throttle: '<circle cx="12" cy="12" r="9"/><path d="M6.8 17.2l10.4-10.4"/><circle cx="12" cy="12" r="1.2" fill="'+GLOW+'"/>',
+  maf: '<path d="M2.5 8h11.5a3 3 0 1 0-3-3"/><path d="M2.5 12h18"/><path d="M2.5 16h11.5a3 3 0 1 1-3 3"/>',
+  map: '<circle cx="12" cy="13" r="8.5"/><path d="M12 13l4.5-4.5"/><path d="M7 17.5h10M5.6 10l1.4.8M12 6v1.6M18.4 10l-1.4.8"/><path d="M10 2.5h4"/>',
+  timing: '<path d="M13.5 2L5.5 13.5h6L10.5 22l8-11.5h-6z"/>',
+};
 const GC = {cx:100, cy:100, a0:135, sweep:270};
 const gMin = s => s.gmin ?? s.min, gMax = s => s.gmax ?? s.max;
 function polar(r, deg){ const a=deg*Math.PI/180; return [GC.cx+r*Math.cos(a), GC.cy+r*Math.sin(a)]; }
@@ -614,15 +636,17 @@ function gaugeSVG(s, i){
   const name = s.short || s.name;
   return `<svg viewBox="0 0 200 200" class="gface" id="gf_${i}">
     <defs><radialGradient id="fg${i}" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#1c232c"/><stop offset="1" stop-color="#07090c"/></radialGradient>
+      <filter id="gl${i}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.4" result="b"/><feComponentTransfer in="b" result="b2"><feFuncA type="linear" slope="0.7"/></feComponentTransfer><feMerge><feMergeNode in="b2"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
       <filter id="ng${i}" x="-20%" y="-50%" width="140%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="2" flood-color="#ff3b30" flood-opacity=".55"/></filter></defs>
     <circle class="bezel" cx="100" cy="100" r="97" fill="#0d1116" stroke="#3a4350" stroke-width="3"/>
     <circle cx="100" cy="100" r="93" fill="url(#fg${i})"/>
     ${z}${ticks}${labels}
-    <text x="100" y="${s.ldiv?72:76}" font-size="10.5" fill="#8a99ab" text-anchor="middle">${name}</text>
-    ${s.ldiv?`<text x="100" y="84" font-size="8" fill="#6b7a8c" text-anchor="middle">${s.gunit}</text>`:''}
+    <g filter="url(#gl${i})">${ICONS[s.id]
+      ? `<g transform="translate(85 53) scale(1.25)" fill="none" stroke="${GLOW}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONS[s.id]}</g>`
+      : (s.id==='rpm'||s.id==='speed') ? '' : `<text x="100" y="72" font-size="12" font-weight="600" fill="${GLOW}" text-anchor="middle">${name}</text>`}</g>
     <rect x="73" y="138" width="54" height="22" rx="5" fill="#03060a" stroke="#26313f"/>
     <text id="gd_${i}" x="100" y="149.5" font-size="14.5" font-weight="700" fill="#f2f5f8" text-anchor="middle" dominant-baseline="central" style="font-variant-numeric:tabular-nums">–</text>
-    ${s.ldiv?'':`<text x="100" y="173" font-size="9.5" fill="#8a99ab" text-anchor="middle">${s.gunit||s.unit}</text>`}
+    <text x="100" y="177" font-size="${(s.gunit||s.unit).length>6?11.5:15}" font-weight="600" fill="${GLOW}" text-anchor="middle" filter="url(#gl${i})">${s.gunit||s.unit}</text>
     <g class="needle" id="gn_${i}" style="transform-origin:100px 100px;transform:rotate(${GC.a0}deg)">
       <path d="M78 95.5 L100 94.6 L177 98.6 Q181 100 177 101.4 L100 105.4 L78 104.5 Z" fill="#ff3b30" stroke="#5a0a05" stroke-width="0.8" filter="url(#ng${i})"/>
       <path d="M100 100 L174 100" stroke="#ffd0cc" stroke-width="1.2" stroke-linecap="round" opacity=".75"/>
