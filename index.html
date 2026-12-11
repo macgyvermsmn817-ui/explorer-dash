@@ -93,7 +93,7 @@
   #drive.edit .slot{outline:2px dashed var(--accent);outline-offset:-3px;border-radius:12px;cursor:pointer}
   #drive.edit .slot::after{content:'antippen zum Ändern';position:absolute;bottom:4px;font-size:11px;color:var(--accent)}
   .needle{transition:transform .35s cubic-bezier(.3,.7,.4,1)}
-  .bezel{transition:stroke .4s} .gface.crit .bezel{animation:blink 1s infinite}
+  .gface{overflow:visible} .halo{transition:stroke .5s} .gface.crit .halo{animation:blink 1.2s infinite}
   .gface.na{opacity:.35}
   @keyframes blink{50%{stroke-opacity:.25}}
   #dtools{position:fixed;z-index:21;top:max(4px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center}
@@ -652,8 +652,10 @@ function gaugeSVG(s, i){
   return `<svg viewBox="0 0 200 200" class="gface" id="gf_${i}">
     <defs><radialGradient id="fg${i}" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#1c232c"/><stop offset="1" stop-color="#07090c"/></radialGradient>
       <filter id="gl${i}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.4" result="b"/><feComponentTransfer in="b" result="b2"><feFuncA type="linear" slope="0.7"/></feComponentTransfer><feMerge><feMergeNode in="b2"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+      <filter id="hl${i}" x="-15%" y="-15%" width="130%" height="130%"><feGaussianBlur stdDeviation="3"/></filter>
       <filter id="ng${i}" x="-20%" y="-50%" width="140%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="2" flood-color="#ff3b30" flood-opacity=".55"/></filter></defs>
-    <circle class="bezel" cx="100" cy="100" r="96.5" fill="#0d1116" stroke="#3a4350" stroke-width="4"/>
+    <circle class="bezel" cx="100" cy="100" r="97" fill="#0d1116" stroke="#3a4350" stroke-width="2.5"/>
+    <circle class="halo" cx="100" cy="100" r="96" fill="none" stroke="transparent" stroke-width="4" opacity=".65" filter="url(#hl${i})"/>
     <circle cx="100" cy="100" r="93" fill="url(#fg${i})"/>
     ${z}${ticks}${labels}
     <g>${ICONS[s.id]
@@ -711,7 +713,7 @@ function renderDrive(){
     $('gd_'+i).textContent = !st.supported ? 'n/v' : fmtNum(v, s.dec);
     const f=$('gf_'+i), lv=level(s,v);
     f.classList.toggle('warn', lv==='warn'); f.classList.toggle('crit', lv==='crit'); f.classList.toggle('na', !st.supported);
-    f.querySelector('.bezel').style.stroke = bezelColor(s, v);
+    const bc = bezelColor(s, v); f.querySelector('.halo').style.stroke = bc===BEZEL_GRAY ? 'transparent' : bc;
   });
   cfg.bars.ids.slice(0,cfg.bars.n).forEach((id,i)=>{
     const s=S[id], st=state[id], el=$('db_'+i); if (!el) return;
