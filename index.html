@@ -367,7 +367,16 @@ function bytesAfter(resp, prefix){
   return out;
 }
 
-let elm=null, running=false, paused=false, isCan=false, tftHeader=null, demo=false;
+let elm=null, running=false, paused=false, isCan=false, tftHeader=null, demo=false, oilViaFord=false;
+
+// Ford-spezifische Motoröltemperatur (Mode 22, DID 1310) – Formel je nach Steuergerät unterschiedlich,
+// daher beide gängigen Varianten mit Plausibilitätsprüfung.
+function decodeFordOil(b){
+  if (!b || !b.length) return null;
+  const ok = v => v>=-40 && v<=160;
+  if (b.length>=2){ const v=(b[0]*256+b[1])/100-40; if (ok(v)) return v; }
+  const v1=b[0]-40; return ok(v1) ? v1 : null;
+}
 const supported = new Set();
 
 async function initElm(){
@@ -405,6 +414,14 @@ async function initElm(){
   }
   state.tft.supported = !!tftHeader;
   log('Getriebeöltemp.: '+(tftHeader?`gefunden auf ${tftHeader}`:'keine Antwort'));
+  // Motoröltemperatur: Standard-PID 5C fehlt beim Explorer -> Ford-DID 22 1310 probieren
+  oilViaFord=false;
+  if (isCan && !supported.has('5C')){
+    const b = bytesAfter(await elm.send('221310'), '621310');
+    const v = decodeFordOil(b);
+    if (v!=null){ oilViaFord=true; state.oil.supported=true; }
+    log('Motoröltemp. (Ford 22 1310): '+(b ? `Rohdaten ${b.map(x=>x.toString(16).toUpperCase().padStart(2,'0')).join(' ')} → ${v==null?'unplausibel':v.toFixed(1)+' °C'}` : 'keine Antwort'));
+  }
 }
 
 async function readSensor(s){
@@ -412,6 +429,9 @@ async function readSensor(s){
   if (s.at==='ATRV'){
     const r = await elm.send('ATRV'); const v = parseFloat(r.replace(',', '.'));
     setVal(s.id, isNaN(v)?null:v); return;
+  }
+  if (s.id==='oil' && oilViaFord){
+    setVal('oil', decodeFordOil(bytesAfter(await elm.send('221310'), '621310'))); return;
   }
   if (s.ford){
     if (tftHeader!=='7E0') await elm.send('ATSH'+tftHeader);
