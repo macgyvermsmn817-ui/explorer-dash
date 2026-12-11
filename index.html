@@ -96,7 +96,11 @@
   .gface.na{opacity:.35}
   @keyframes blink{50%{stroke-opacity:.25}}
   #dtools{position:fixed;z-index:21;top:max(4px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center}
-  #dtools button{background:rgba(27,36,48,.55);padding:5px 9px;font-size:13px;opacity:.8}
+  #dtools button{background:rgba(27,36,48,.85);padding:7px 12px;font-size:14px}
+  #dtools,#dstat{opacity:0;pointer-events:none;transition:opacity .3s}
+  #dtools.show,#dstat.show{opacity:1;pointer-events:auto}
+  #wakeInd{font-size:16px;padding:0 4px;white-space:nowrap} #wakeInd.on{color:var(--ok)} #wakeInd.off{color:var(--crit)}
+  #dwake{color:var(--crit)}
   #dstat{position:fixed;z-index:21;top:max(8px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}
   #picker{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:16px}
   #picker .box{background:var(--card);border:1px solid #2a3646;border-radius:14px;padding:12px;max-height:100%;overflow:auto;width:min(720px,100%)}
@@ -135,8 +139,9 @@
 </section>
 
 <div id="drive" hidden></div>
-<div id="dstat" hidden><span id="ddot"></span><span id="dstatText"></span></div>
+<div id="dstat" hidden><span id="ddot"></span><span id="dstatText"></span><span id="dwake"></span></div>
 <div id="dtools" hidden>
+  <span id="wakeInd"></span>
   <button id="dLayout" title="Layout wechseln">⊞</button>
   <button id="dBars" title="Anzahl Balken">▭</button>
   <button id="dEdit" title="Anzeigen belegen">✎</button>
@@ -290,6 +295,7 @@ function computeConsumption(){
 function status(text, cls){
   $('statusText').textContent = text; $('dot').className = cls||'';
   $('dstatText').textContent = text; $('ddot').className = cls||'';
+  if (cls==='err') $('dstat').classList.add('show');
 }
 const logLines = [];
 function log(line){
@@ -508,15 +514,33 @@ $('btnRec').onclick = () => {
 };
 
 // ---------- Bildschirm anlassen ----------------------------------------
-let wakeLock=null;
-async function keepAwake(){ try{ wakeLock = await navigator.wakeLock?.request('screen'); }catch(e){} }
-document.addEventListener('visibilitychange',()=>{ if (document.visibilityState==='visible' && running) keepAwake(); });
+// Bildschirm bleibt an, solange verbunden/Demo läuft oder der Fahrmodus offen ist.
+// Android gibt den Wake Lock bei App-Wechsel, Bildschirm aus u. Ä. frei -> automatisch neu anfordern.
+let wakeLock=null, wakeErr='';
+const needAwake = () => document.visibilityState==='visible' && (running || !$('drive').hidden);
+async function keepAwake(){
+  if (wakeLock && !wakeLock.released) return updateWakeInd();
+  if (!('wakeLock' in navigator)){ wakeErr='nicht unterstützt'; return updateWakeInd(); }
+  try{
+    wakeLock = await navigator.wakeLock.request('screen'); wakeErr='';
+    wakeLock.addEventListener('release', ()=>{ updateWakeInd(); setTimeout(()=>{ if (needAwake()) keepAwake(); }, 400); });
+  }catch(e){ wakeErr=e.message; log('Wake Lock: '+e.name+' '+e.message); }
+  updateWakeInd();
+}
+function updateWakeInd(){
+  const on = !!(wakeLock && !wakeLock.released);
+  const w=$('wakeInd'); w.className = on?'on':'off'; w.textContent = on ? '☀' : '☾!'; w.title = on ? 'Display bleibt an' : 'Display bleibt NICHT an';
+  $('dwake').textContent = (!on && !$('drive').hidden && needAwake()) ? ' · ⚠ Display bleibt nicht an – antippen' : '';
+  if (!on && !$('drive').hidden && needAwake()) $('dstat').classList.add('show');
+}
+document.addEventListener('visibilitychange',()=>{ if (needAwake()) keepAwake(); });
+setInterval(()=>{ if (needAwake()) keepAwake(); }, 10000);
 
 // ---------- Demo-Modus --------------------------------------------------
 let demoTimer=null;
 function startDemo(){
   if (running && !demo) return;
-  demo=true; running=true; status('Demo-Modus','busy');
+  demo=true; running=true; status('Demo-Modus','busy'); keepAwake();
   Object.values(state).forEach(s=>s.supported=true);
   $('btnRec').disabled=false; $('btnDemo').textContent='Demo aus';
   let t=0;
@@ -679,21 +703,45 @@ function openPicker(kind, i){
 }
 $('picker').onclick = e => { if (e.target.id==='picker') $('picker').hidden=true; };
 
+let toolsTimer=null;
+function showTools(ms=4000){
+  $('dtools').classList.add('show'); $('dstat').classList.add('show');
+  clearTimeout(toolsTimer); if (!editing) toolsTimer=setTimeout(hideTools, ms);
+}
+function hideTools(){
+  if (editing || !$('picker').hidden) return;
+  $('dtools').classList.remove('show');
+  if (!$('ddot').classList.contains('err') && !$('dwake').textContent) $('dstat').classList.remove('show');
+}
+async function ensureFullscreen(){
+  if (!document.fullscreenElement){ try{ await document.documentElement.requestFullscreen({navigationUI:'hide'}); }catch(e){} }
+  try{ await screen.orientation.lock('landscape'); }catch(e){}
+}
+// Antippen irgendwo im Fahrmodus: Leiste zeigen, Vollbild + Display-an sicherstellen
+$('drive').addEventListener('click', ()=>{ if (!editing){ showTools(); ensureFullscreen(); keepAwake(); } });
+// Von oben nach unten wischen: Leiste zeigen
+let touchY=null;
+$('drive').addEventListener('touchstart', e=>{ touchY = e.touches[0].clientY < 90 ? e.touches[0].clientY : null; }, {passive:true});
+$('drive').addEventListener('touchmove', e=>{ if (touchY!=null && e.touches[0].clientY-touchY>30){ touchY=null; showTools(); } }, {passive:true});
+$('dtools').addEventListener('click', ()=>showTools());
+
 async function enterDrive(){
   ['drive','dtools','dstat'].forEach(id=>$(id).hidden=false);
   editing=false; $('dEdit').textContent='✎'; buildDrive();
-  try{ await document.documentElement.requestFullscreen({navigationUI:'hide'}); }catch(e){}
-  try{ await screen.orientation.lock('landscape'); }catch(e){}
-  keepAwake();
+  await ensureFullscreen();
+  await keepAwake();
+  showTools(2500);   // kurz zeigen, dann ausblenden
 }
 async function exitDrive(){
+  clearTimeout(toolsTimer); $('dtools').classList.remove('show'); $('dstat').classList.remove('show');
   ['drive','dtools','dstat','picker'].forEach(id=>$(id).hidden=true);
+  if (!running && wakeLock && !wakeLock.released) wakeLock.release().catch(()=>{});
   try{ screen.orientation.unlock(); }catch(e){}
   try{ if (document.fullscreenElement) await document.exitFullscreen(); }catch(e){}
 }
 $('btnDrive').onclick = enterDrive;
 $('dExit').onclick = exitDrive;
-$('dEdit').onclick = () => { editing=!editing; $('dEdit').textContent = editing?'✓ Fertig':'✎'; buildDrive(); };
+$('dEdit').onclick = e => { e.stopPropagation(); editing=!editing; $('dEdit').textContent = editing?'✓ Fertig':'✎'; buildDrive(); showTools(); };
 $('dBars').onclick = () => {
   cfg.bars.n = BAR_COUNTS[(BAR_COUNTS.indexOf(cfg.bars.n)+1)%BAR_COUNTS.length]; saveCfg(); buildDrive();
 };
