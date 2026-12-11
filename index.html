@@ -139,6 +139,21 @@
   <div id="dtcList" class="hint">–</div>
 </section>
 
+<section id="scanPanel" class="panel">
+  <h2>Ford-Scan</h2>
+  <div class="hint">Fragt einmalig alle bekannten Ford-Datenbereiche von Motor-, Getriebe-, Karosserie-Steuergerät und Kombiinstrument ab
+    und zeigt, welche Werte dein Explorer liefert. <b>Nur lesen</b> – es wird nichts im Auto verändert.
+    Am besten mit <b>laufendem Motor in P</b> starten. Dauer ca. 1–2 Minuten.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+    <button id="btnScan" class="primary">Ford-Scan starten</button>
+    <button id="btnScanCopy" disabled>Ergebnis kopieren</button>
+    <button id="btnScanShare" disabled>Teilen</button>
+  </div>
+  <div class="bar" style="margin-top:10px"><i id="scanProg"></i></div>
+  <div id="scanStatus" class="hint" style="margin-top:6px"></div>
+  <pre id="scanOut" style="margin-top:8px"></pre>
+</section>
+
 <section id="logPanel" class="panel" hidden>
   <h2>Kommunikations-Log</h2>
   <pre id="log"></pre>
@@ -374,6 +389,7 @@ function bytesAfter(resp, prefix){
   return out;
 }
 
+let protoNum='', scanning=false, scanAbort=false, busyRead=false;
 let elm=null, running=false, paused=false, isCan=false, tftHeader=null, demo=false, oilViaFord=false;
 
 // Ford-spezifische Motoröltemperatur (Mode 22, DID 1310) – Formel je nach Steuergerät unterschiedlich,
@@ -393,7 +409,7 @@ async function initElm(){
   const r = await elm.send('0100', 10000);
   if (!bytesAfter(r,'4100')) throw new Error('Steuergerät antwortet nicht – Zündung an?');
   const dp = await elm.send('ATDPN');
-  const proto = dp.replace(/^A/,'').trim();
+  const proto = dp.replace(/^A/,'').trim(); protoNum = proto;
   isCan = ['6','7','8','9'].includes(proto);
   log(`Protokoll ${proto} (${isCan?'CAN':'kein CAN'})`);
   if (isCan) await elm.send('ATSH7E0'); // direkt das PCM ansprechen
@@ -457,8 +473,10 @@ async function pollLoop(){
   const slow = SENSORS.filter(s=>s.id && !s.fast && !s.calc);
   while (running){
     if (paused){ await sleep(200); continue; }
+    busyRead=true;
     for (const s of fast){ if (!running||paused) break; await readSensor(s); }
     if (cycle%5===0) for (const s of slow){ if (!running||paused) break; await readSensor(s); }
+    busyRead=false;
     computeConsumption(); render(); recordRow();
     cycle++; await sleep(30);
   }
@@ -606,6 +624,95 @@ function stopDemo(){
   render();
 }
 $('btnDemo').onclick = () => demo ? stopDemo() : startDemo();
+// ---------- Ford-Scan: Mode-22-Bereiche durchsuchen ----------------------
+const SCAN_PLAN = [
+  {mod:'PCM (Motor)',      h:'7E0', ranges:[[0x1100,0x11FF],[0x1300,0x131F],[0x16E0,0x16FF],[0x1E00,0x1E3F]], known:true},
+  {mod:'TCM (Getriebe)',   h:'7E1', ranges:[[0x1100,0x11FF],[0x1E00,0x1E3F]]},
+  {mod:'BCM (Karosserie)', h:'726', ranges:[[0x2800,0x282F],[0x4020,0x403F],[0xDD00,0xDD0F]]},
+  {mod:'IPC (Kombiinstr.)',h:'720', ranges:[[0xDD00,0xDD1F],[0x6100,0x610F]]},
+];
+const STD_NAMES = {'01':'Status/MIL','03':'Kraftstoffsystem','12':'Sekundärluft','13':'O2-Sensoren vorhanden','14':'O2 B1S1','15':'O2 B1S2',
+  '18':'O2 B2S1','19':'O2 B2S2','1C':'OBD-Norm','21':'km mit MIL','24':'Lambda B1S1','28':'Lambda B2S1','2C':'AGR soll','2E':'Tankentlüftung',
+  '30':'Warmlaufzyklen seit Löschen','31':'km seit Fehlerlöschen','32':'Tankentlüftung Druck','34':'Lambda B1S1 (Strom)','38':'Lambda B2S1 (Strom)',
+  '3C':'Kat-Temp. B1S1','3D':'Kat-Temp. B2S1','41':'Monitorstatus Zyklus','43':'Absolute Last','44':'Lambda soll','45':'Rel. Drosselklappe',
+  '47':'Drosselklappe B','49':'Fahrpedal D','4A':'Fahrpedal E','4C':'Drosselklappe soll','4D':'Laufzeit mit MIL','4E':'Zeit seit Fehlerlöschen',
+  '51':'Kraftstofftyp'};
+const hex2 = b => b.map(x=>x.toString(16).toUpperCase().padStart(2,'0')).join(' ');
+let scanReport='';
+
+async function fordScan(){
+  if (scanning){ scanAbort=true; return; }
+  if (!elm || demo || !running){ $('scanStatus').textContent='Bitte zuerst mit dem Adapter verbinden (nicht im Demo-Modus).'; return; }
+  scanning=true; scanAbort=false; paused=true;
+  for (let t=0; busyRead && t<50; t++) await sleep(100);   // laufende Abfrage abwarten
+  $('btnScan').textContent='Abbrechen'; $('btnScanCopy').disabled=true; $('btnScanShare').disabled=true;
+  const out=[]; const add=l=>{ out.push(l); $('scanOut').textContent=out.join('\n'); };
+  add(`Ford-Scan · Explorer Dash · ${new Date().toLocaleString('de-DE')}`);
+  add(`Protokoll ${protoNum} · Drehzahl ${fmtNum(state.rpm.v)} · Kühlmittel ${fmtNum(state.coolant.v)} °C · Tempo ${fmtNum(state.speed.v)}`);
+  const total = SCAN_PLAN.reduce((n,m)=>n+m.ranges.reduce((k,[a,b])=>k+b-a+1,0),0) + 7;
+  let done=0, hits=0;
+  const prog = () => { $('scanProg').style.width = (done/total*100)+'%'; };
+  try{
+    for (const m of SCAN_PLAN){
+      if (scanAbort) break;
+      await elm.send('ATSH'+m.h);
+      add(''); add(`== ${m.mod} · ${m.h} ==`);
+      if (!m.known){ // antwortet das Steuergerät überhaupt?
+        const r = await elm.send('3E00', 1500);
+        if (!/7E00|7F3E/i.test(r.replace(/\s/g,''))){
+          add('  keine Antwort (nicht vorhanden oder nicht am Haupt-CAN-Bus)');
+          done += m.ranges.reduce((k,[a,b])=>k+b-a+1,0); prog(); continue;
+        }
+      }
+      let modHits=0;
+      for (const [a,b] of m.ranges){
+        for (let d=a; d<=b && !scanAbort; d++){
+          const did = d.toString(16).toUpperCase().padStart(4,'0');
+          $('scanStatus').textContent = `${m.mod}: 22 ${did} … (${hits} Treffer)`;
+          const bytes = bytesAfter(await elm.send('22'+did, 1500), '62'+did);
+          if (bytes && bytes.length){
+            hits++; modHits++;
+            const u16 = bytes.length>=2 ? ` · 16bit ${bytes[0]*256+bytes[1]}` : '';
+            add(`  22 ${did} → ${hex2(bytes)}  (dez ${bytes.join(',')}${u16})`);
+          }
+          done++; if (done%4===0) prog();
+        }
+      }
+      if (!modHits) add('  keine Mode-22-Werte in den durchsuchten Bereichen');
+    }
+    // Zündaussetzer je Zylinder (Mode 06, Standard)
+    if (!scanAbort){
+      await elm.send('ATSH7E0'); add(''); add('== Mode 06 · Zündaussetzer (MID A1–A7) ==');
+      for (let mid=0xA1; mid<=0xA7; mid++){
+        const id = mid.toString(16).toUpperCase();
+        const bytes = bytesAfter(await elm.send('06'+id, 2000), '46'+id);
+        add(`  06 ${id} → ${bytes&&bytes.length ? hex2(bytes) : 'keine Daten'}`); done++; prog();
+      }
+    }
+    // unterstützte Standard-PIDs, die die App noch nicht anzeigt
+    const used = new Set(SENSORS.filter(s=>s.pid).map(s=>s.pid).concat(['00','20','40','60']));
+    const extra = [...supported].filter(p=>!used.has(p)).sort();
+    add(''); add('== Standard-PIDs (unterstützt, noch nicht angezeigt) ==');
+    add('  ' + (extra.length ? extra.map(p=>p+(STD_NAMES[p]?` ${STD_NAMES[p]}`:'')).join(' · ') : 'keine'));
+    add(''); add(scanAbort ? `Abgebrochen · ${hits} Treffer` : `Fertig · ${hits} Treffer`);
+  } catch(e){ add('Fehler: '+e.message); }
+  await elm.send('ATSH7E0');
+  scanning=false; paused=false; prog();
+  $('scanProg').style.width='100%';
+  $('btnScan').textContent='Ford-Scan starten';
+  $('scanStatus').textContent = scanAbort ? 'Abgebrochen.' : `Fertig: ${hits} Werte gefunden. Bitte „Ergebnis kopieren“ und in den Chat einfügen.`;
+  scanReport = out.join('\n');
+  try{ localStorage.setItem('explorerDashScan', scanReport); }catch(e){}
+  $('btnScanCopy').disabled=false; $('btnScanShare').disabled=!navigator.share;
+}
+$('btnScan').onclick = fordScan;
+$('btnScanCopy').onclick = async () => {
+  try{ await navigator.clipboard.writeText(scanReport); $('scanStatus').textContent='In die Zwischenablage kopiert ✔'; }
+  catch(e){ $('scanStatus').textContent='Kopieren nicht möglich – bitte Text markieren oder „Teilen“ nutzen.'; }
+};
+$('btnScanShare').onclick = () => navigator.share?.({title:'Ford-Scan Explorer', text:scanReport}).catch(()=>{});
+try{ const last=localStorage.getItem('explorerDashScan'); if (last){ scanReport=last; $('scanOut').textContent=last; $('btnScanCopy').disabled=false; $('btnScanShare').disabled=!navigator.share; $('scanStatus').textContent='Letztes Scan-Ergebnis:'; } }catch(e){}
+
 $('btnLog').onclick = () => { const p=$('logPanel'); p.hidden=!p.hidden; log('Log geöffnet'); };
 
 // ---------- Fahrmodus: analoge Rundinstrumente ---------------------------
