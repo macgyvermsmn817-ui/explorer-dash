@@ -93,7 +93,7 @@
   #drive.edit .slot{outline:2px dashed var(--accent);outline-offset:-3px;border-radius:12px;cursor:pointer}
   #drive.edit .slot::after{content:'antippen zum Ändern';position:absolute;bottom:4px;font-size:11px;color:var(--accent)}
   .needle{transition:transform .35s cubic-bezier(.3,.7,.4,1)}
-  .gface.crit .bezel{stroke:var(--crit);animation:blink 1s infinite} .gface.warn .bezel{stroke:var(--warn)}
+  .bezel{transition:stroke .4s} .gface.crit .bezel{animation:blink 1s infinite}
   .gface.na{opacity:.35}
   @keyframes blink{50%{stroke-opacity:.25}}
   #dtools{position:fixed;z-index:21;top:max(4px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);display:flex;gap:6px;align-items:center}
@@ -165,8 +165,8 @@
 // normal = grüner Bereich [von,bis], ldiv = Skalenbeschriftung teilen (Drehzahl x1000).
 const SENSORS = [
   {g:'Fahrt'},
-  {id:'rpm',   name:'Drehzahl',        unit:'U/min', pid:'0C', f:(a,b)=>(a*256+b)/4, min:0, max:6500, gmax:7000, ldiv:1000, gunit:'x1000 U/min', warnHi:5500, critHi:6200, dec:0, fast:true, gauge:true},
-  {id:'speed', name:'Geschwindigkeit', short:'Tempo', unit:'km/h',  pid:'0D', f:a=>a, min:0, max:200, gmax:220, major:20, mid:10, minor:5, mph:true, ring:true, dec:0, fast:true, gauge:true},
+  {id:'rpm',   name:'Drehzahl',        unit:'U/min', pid:'0C', f:(a,b)=>(a*256+b)/4, min:0, max:6500, gmax:7000, ldiv:1000, gunit:'x1000 U/min', normal:[1200,3000], warnHi:5500, critHi:6200, dec:0, fast:true, gauge:true},
+  {id:'speed', name:'Geschwindigkeit', short:'Tempo', unit:'km/h',  pid:'0D', f:a=>a, min:0, max:200, gmax:220, major:20, mid:10, minor:5, mph:true, ring:true, ideal:[45,55], dec:0, fast:true, gauge:true},
 
   {g:'Temperaturen'},
   {id:'coolant', name:'Kühlmittel',        unit:'°C', pid:'05', f:a=>a-40, min:-20, max:130, gmin:40, cold:70, normal:[80,102], warnHi:105, critHi:112, dec:0},
@@ -653,7 +653,7 @@ function gaugeSVG(s, i){
     <defs><radialGradient id="fg${i}" cx="50%" cy="40%" r="65%"><stop offset="0" stop-color="#1c232c"/><stop offset="1" stop-color="#07090c"/></radialGradient>
       <filter id="gl${i}" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.4" result="b"/><feComponentTransfer in="b" result="b2"><feFuncA type="linear" slope="0.7"/></feComponentTransfer><feMerge><feMergeNode in="b2"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
       <filter id="ng${i}" x="-20%" y="-50%" width="140%" height="200%"><feDropShadow dx="0" dy="0" stdDeviation="2" flood-color="#ff3b30" flood-opacity=".55"/></filter></defs>
-    <circle class="bezel" cx="100" cy="100" r="97" fill="#0d1116" stroke="#3a4350" stroke-width="3"/>
+    <circle class="bezel" cx="100" cy="100" r="96.5" fill="#0d1116" stroke="#3a4350" stroke-width="4"/>
     <circle cx="100" cy="100" r="93" fill="url(#fg${i})"/>
     ${z}${ticks}${labels}
     <g>${ICONS[s.id]
@@ -711,6 +711,7 @@ function renderDrive(){
     $('gd_'+i).textContent = !st.supported ? 'n/v' : fmtNum(v, s.dec);
     const f=$('gf_'+i), lv=level(s,v);
     f.classList.toggle('warn', lv==='warn'); f.classList.toggle('crit', lv==='crit'); f.classList.toggle('na', !st.supported);
+    f.querySelector('.bezel').style.stroke = bezelColor(s, v);
   });
   cfg.bars.ids.slice(0,cfg.bars.n).forEach((id,i)=>{
     const s=S[id], st=state[id], el=$('db_'+i); if (!el) return;
@@ -725,6 +726,18 @@ function renderDrive(){
     fill.style.background = lv ? COLORS[lv] : (s.cold!=null && st.v!=null && st.v<s.cold) ? ZONE.cold : COLORS[''];
     el.classList.toggle('warn', lv==='warn'); el.classList.toggle('crit', lv==='crit'); el.classList.toggle('na', !st.supported);
   });
+}
+// Umrandung: rot/orange bei Warnung, blau wenn kalt, grün im Idealbereich, sonst grau.
+// ideal (nur Umrandung, z. B. Tempo 45–55) hat Vorrang vor normal (grüner Skalenbogen).
+const BEZEL_GRAY = '#3a4350';
+function bezelColor(s, v){
+  if (v==null || !isFinite(v)) return BEZEL_GRAY;
+  const lv = level(s, v);
+  if (lv) return ZONE[lv];
+  if (s.cold!=null && v < s.cold) return ZONE.cold;
+  const id = s.ideal || s.normal;
+  if (id) return (v>=id[0] && v<=id[1]) ? ZONE.normal : BEZEL_GRAY;
+  return ZONE.normal;   // kein Idealbereich definiert: alles ohne Warnung ist ok
 }
 function barHTML(s, i){
   return `<div class="dbar" id="db_${i}" data-b="${i}"><div class="dbh">${ICONS[s.id]
