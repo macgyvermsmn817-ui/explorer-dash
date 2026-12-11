@@ -76,6 +76,7 @@
   .dbh .n{font-size:16px;color:#c9d3de;font-weight:500;margin-right:auto;overflow:hidden;text-overflow:ellipsis}
   .dbh .v{font-size:30px;line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}
   .dbh small{font-size:15px;color:#c9d3de}
+  .dbh .n.ic{display:flex;align-self:center} .dbh .n.ic svg{width:30px;height:30px}
   .dtrack{position:relative;height:12px;background:#1a222d;border-radius:5px;margin-top:3px;overflow:hidden}
   .dtrack i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--ok);border-radius:5px;transition:width .3s,left .3s,background .2s}
   .dzones{position:relative;height:3px;margin-top:2px}
@@ -712,7 +713,9 @@ function renderDrive(){
   });
 }
 function barHTML(s, i){
-  return `<div class="dbar" id="db_${i}" data-b="${i}"><div class="dbh"><span class="n">${s.short||s.name}</span>
+  return `<div class="dbar" id="db_${i}" data-b="${i}"><div class="dbh">${ICONS[s.id]
+      ? `<span class="n ic" title="${s.name}"><svg viewBox="-1 -1 26 26" fill="none" stroke="${GLOW}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[s.id]}</svg></span>`
+      : `<span class="n">${s.short||s.name}</span>`}
     <span class="v" id="bv_${i}">–</span><small id="bu_${i}">${s.gunit||s.unit}</small></div>
     <div class="dtrack"><i id="bf_${i}"></i></div></div>`;
 }
