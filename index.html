@@ -102,6 +102,11 @@
   #dtools.show,#dstat.show{opacity:1;pointer-events:auto}
   #wakeInd{font-size:16px;padding:0 4px;white-space:nowrap} #wakeInd.on{color:var(--ok)} #wakeInd.off{color:var(--crit)}
   #dwake{color:var(--crit)}
+  #dRec{color:var(--crit);font-size:16px} #dRec.on{background:var(--crit);border-color:var(--crit);color:#fff}
+  #recInd{position:fixed;z-index:20;top:max(10px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);
+    background:rgba(255,93,93,.9);color:#fff;font-size:12px;font-weight:700;padding:3px 10px;border-radius:12px;
+    letter-spacing:.5px;animation:recblink 1.6s infinite;pointer-events:none;font-variant-numeric:tabular-nums}
+  @keyframes recblink{50%{opacity:.55}}
   #dstat{position:fixed;z-index:21;top:max(8px,env(safe-area-inset-top));left:max(10px,env(safe-area-inset-left));display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}
   #picker{position:fixed;inset:0;z-index:30;background:rgba(0,0,0,.82);display:flex;align-items:center;justify-content:center;padding:16px}
   #picker .box{background:var(--card);border:1px solid #2a3646;border-radius:14px;padding:12px;max-height:100%;overflow:auto;width:min(720px,100%)}
@@ -143,11 +148,13 @@
 <div id="dstat" hidden><span id="ddot"></span><span id="dstatText"></span><span id="dwake"></span></div>
 <div id="dtools" hidden>
   <span id="wakeInd"></span>
+  <button id="dRec" title="Aufzeichnung starten/stoppen">●</button>
   <button id="dLayout" title="Layout wechseln">⊞</button>
   <button id="dBars" title="Anzahl Balken">▭</button>
   <button id="dEdit" title="Anzeigen belegen">✎</button>
   <button id="dExit">✕</button>
 </div>
+<div id="recInd" hidden>● REC <span id="recTime">0:00</span></div>
 <div id="picker" hidden><div class="box"><h2 id="pickTitle">Anzeige wählen</h2><div class="opts" id="pickOpts"></div></div></div>
 
 <script>
@@ -521,18 +528,29 @@ function recordRow(){
   const now=Date.now(); if (now-rec.last<500) return; rec.last=now;
   rec.rows.push([new Date(now).toISOString(), ...rec.cols.map(id=>state[id].v==null?'':String(+state[id].v.toFixed(3)).replace('.',','))]);
 }
-$('btnRec').onclick = () => {
+function updateRecUI(){
+  const on=!!rec;
+  $('btnRec').textContent = on?'■ Stop':'● Aufzeichnen'; $('btnRec').classList.toggle('rec', on);
+  $('dRec').textContent = on?'■':'●'; $('dRec').classList.toggle('on', on);
+  $('recInd').hidden = !(on && !$('drive').hidden);
+}
+setInterval(()=>{ if (rec){ const s=Math.floor((Date.now()-rec.start)/1000); $('recTime').textContent=`${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`; } }, 1000);
+function toggleRec(){
   if (!rec){
-    rec={cols:SENSORS.filter(s=>s.id).map(s=>s.id), rows:[], last:0};
-    $('btnRec').textContent='■ Stop'; $('btnRec').classList.add('rec');
+    if (!running){ status('Erst verbinden, dann aufzeichnen','err'); return; }
+    rec={cols:SENSORS.filter(s=>s.id).map(s=>s.id), rows:[], last:0, start:Date.now()};
+    $('recTime').textContent='0:00';
   } else {
     const head = ['Zeit', ...rec.cols.map(id=>`${S[id].name}${S[id].unit?' ['+S[id].unit+']':''}`)];
     const csv = '﻿'+[head, ...rec.rows].map(r=>r.join(';')).join('\r\n');
     const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));
     a.download=`explorer-log-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.csv`; a.click();
-    rec=null; $('btnRec').textContent='● Aufzeichnen'; $('btnRec').classList.remove('rec');
+    rec=null;
   }
-};
+  updateRecUI();
+}
+$('btnRec').onclick = toggleRec;
+$('dRec').onclick = e => { e.stopPropagation(); toggleRec(); showTools(); };
 
 // ---------- Bildschirm anlassen ----------------------------------------
 // Bildschirm bleibt an, solange verbunden/Demo läuft oder der Fahrmodus offen ist.
@@ -807,12 +825,14 @@ async function enterDrive(){
   ['drive','dtools','dstat'].forEach(id=>$(id).hidden=false);
   editing=false; $('dEdit').textContent='✎'; buildDrive();
   await ensureFullscreen();
+  updateRecUI();
   await keepAwake();
   showTools(2500);   // kurz zeigen, dann ausblenden
 }
 async function exitDrive(){
   clearTimeout(toolsTimer); $('dtools').classList.remove('show'); $('dstat').classList.remove('show');
   ['drive','dtools','dstat','picker'].forEach(id=>$(id).hidden=true);
+  updateRecUI();
   if (!running && wakeLock && !wakeLock.released) wakeLock.release().catch(()=>{});
   try{ screen.orientation.unlock(); }catch(e){}
   try{ if (document.fullscreenElement) await document.exitFullscreen(); }catch(e){}
