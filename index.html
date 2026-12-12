@@ -89,7 +89,10 @@
   #dg.l24 .slot:nth-child(3){grid-column:1;grid-row:1} #dg.l24 .slot:nth-child(4){grid-column:1;grid-row:2}
   #dg.l24 .slot:nth-child(5){grid-column:4;grid-row:1} #dg.l24 .slot:nth-child(6){grid-column:4;grid-row:2}
   #dg.l2{grid-template-columns:1fr 1fr} #dg.l3{grid-template-columns:repeat(3,1fr)}
-  #dg.l4{grid-template-columns:repeat(4,1fr)} #dg.l6{grid-template-columns:repeat(3,1fr);grid-template-rows:1fr 1fr}
+  #dg.l4{grid-template-columns:repeat(4,1fr)}
+  #dg.lb16{grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,1fr);gap:6px}
+  #dg.lb16 .dbar{display:flex;flex-direction:column;justify-content:center;padding:6px 14px 10px}
+  #dg.lb16 .dbh .v{font-size:34px} #dg.lb16 .dtrack{height:13px;margin-top:5px}
   #drive.edit .slot{outline:2px dashed var(--accent);outline-offset:-3px;border-radius:12px;cursor:pointer}
   #drive.edit .slot::after{content:'antippen zum Ändern';position:absolute;bottom:4px;font-size:11px;color:var(--accent)}
   .needle{transition:transform .35s cubic-bezier(.3,.7,.4,1)}
@@ -878,11 +881,12 @@ function gaugeSVG(s, i){
   </svg>`;
 }
 
-const LAYOUTS = {'24':'2 groß + 4 klein', '2':'2 Instrumente', '3':'3 Instrumente', '4':'4 Instrumente', '6':'6 Instrumente'};
-const LAYOUT_N = {'24':6, '2':2, '3':3, '4':4, '6':6};
+const LAYOUTS = {'24':'2 groß + 4 klein', '2':'2 Instrumente', '3':'3 Instrumente', '4':'4 Instrumente', 'b16':'16 Balken'};
+const LAYOUT_N = {'24':6, '2':2, '3':3, '4':4, 'b16':16};
 const DEFAULT_SLOTS = {
   '24':['speed','rpm','coolant','tft','vbat','fuel'], '2':['speed','rpm'], '3':['rpm','coolant','tft'],
-  '4':['speed','rpm','coolant','vbat'], '6':['speed','rpm','coolant','tft','vbat','fuel'] };
+  '4':['speed','rpm','coolant','vbat'],
+  'b16':['speed','rpm','coolant','tft', 'iat','ambient','vbat','batSoc', 'load','throttle','cons','fuel', 'tireFL','tireFR','tireRL','tireRR'] };
 const DEFAULT_BARS = {n:3, ids:['cons','load','ambient','iat']};
 const BAR_COUNTS = [0,2,3,4];
 function loadCfg(){
@@ -899,20 +903,28 @@ function saveCfg(){ try{ localStorage.setItem('explorerDashCfg', JSON.stringify(
 let cfg = loadCfg(), editing=false;
 
 function buildDrive(){
-  const d=$('drive'), slots=cfg.slots[cfg.layout], nb=cfg.bars.n;
+  const d=$('drive'), slots=cfg.slots[cfg.layout], nb=cfg.bars.n, barPage = cfg.layout==='b16';
   d.className = editing?'edit':'';
-  const gaugesHtml = slots.map((id,i)=>`<div class="slot" data-i="${i}">${gaugeSVG(S[id], i)}</div>`).join('');
-  const barsHtml = cfg.bars.ids.slice(0,nb).map((id,i)=>barHTML(S[id], i)).join('');
-  d.innerHTML = `<div id="dg" class="l${cfg.layout}">${gaugesHtml}</div>` +
-    (nb ? `<div id="dbars" style="grid-template-columns:repeat(${nb},1fr)">${barsHtml}</div>` : '');
-  d.querySelectorAll('.slot').forEach(el=>el.onclick=()=>{ if (editing) openPicker('gauge', +el.dataset.i); });
-  d.querySelectorAll('.dbar').forEach(el=>el.onclick=()=>{ if (editing) openPicker('bar', +el.dataset.b); });
+  if (barPage){
+    // Balkenseite: 4×4 Balken, keine Rundinstrumente, keine untere Balkenleiste
+    d.innerHTML = `<div id="dg" class="lb16">${slots.map((id,i)=>barHTML(S[id], 100+i)).join('')}</div>`;
+    d.querySelectorAll('.dbar').forEach(el=>el.onclick=()=>{ if (editing) openPicker('bigbar', +el.dataset.b-100); });
+  } else {
+    const gaugesHtml = slots.map((id,i)=>`<div class="slot" data-i="${i}">${gaugeSVG(S[id], i)}</div>`).join('');
+    const barsHtml = cfg.bars.ids.slice(0,nb).map((id,i)=>barHTML(S[id], i)).join('');
+    d.innerHTML = `<div id="dg" class="l${cfg.layout}">${gaugesHtml}</div>` +
+      (nb ? `<div id="dbars" style="grid-template-columns:repeat(${nb},1fr)">${barsHtml}</div>` : '');
+    d.querySelectorAll('.slot').forEach(el=>el.onclick=()=>{ if (editing) openPicker('gauge', +el.dataset.i); });
+    d.querySelectorAll('.dbar').forEach(el=>el.onclick=()=>{ if (editing) openPicker('bar', +el.dataset.b); });
+  }
   $('dLayout').textContent = editing ? '⊞ '+LAYOUTS[cfg.layout] : '⊞';
+  $('dBars').hidden = barPage;
   $('dBars').textContent = editing ? `▭ ${nb?nb+' Balken':'keine Balken'}` : '▭';
   renderDrive();
 }
 function renderDrive(){
-  cfg.slots[cfg.layout].forEach((id,i)=>{
+  const barPage = cfg.layout==='b16';
+  if (!barPage) cfg.slots[cfg.layout].forEach((id,i)=>{
     const s=S[id], st=state[id], v=st.v, n=$('gn_'+i); if (!n) return;
     n.style.transform = `rotate(${v2deg(s, v)}deg)`;
     $('gd_'+i).textContent = !st.supported ? 'n/v' : fmtNum(v, s.dec);
@@ -920,9 +932,10 @@ function renderDrive(){
     f.classList.toggle('warn', lv==='warn'); f.classList.toggle('crit', lv==='crit'); f.classList.toggle('na', !st.supported);
     const bc = bezelColor(s, v); f.querySelector('.halo').style.stroke = bc===BEZEL_GRAY ? 'transparent' : bc;
   });
-  cfg.bars.ids.slice(0,cfg.bars.n).forEach((id,i)=>{
+  const barList = barPage ? cfg.slots.b16.map((id,i)=>[id,100+i]) : cfg.bars.ids.slice(0,cfg.bars.n).map((id,i)=>[id,i]);
+  barList.forEach(([id,i])=>{
     const s=S[id], st=state[id], el=$('db_'+i); if (!el) return;
-    let v=st.v, unit=s.gunit||s.unit, lo=gMin(s), hi=gMax(s);
+    let v=st.v, unit=barUnit(s), lo=gMin(s), hi=gMax(s);
     if (id==='cons' && !(state.speed.v>3)){ v=st.lh; unit='L/h'; hi=6; }   // im Stand L/h
     $('bv_'+i).textContent = !st.supported ? 'n/v' : s.fmt==='time' ? fmtTime(v) : fmtNum(v, s.dec);
     $('bu_'+i).textContent = unit;
@@ -946,18 +959,21 @@ function bezelColor(s, v){
   if (ranges) return ranges.some(([a,b]) => v>=a && v<=b) ? ZONE.normal : BEZEL_GRAY;
   return ZONE.normal;   // kein Idealbereich definiert: alles ohne Warnung ist ok
 }
+// Symbole nur für Balken (im Rundinstrument steht die Einheit groß unten)
+const BAR_ICONS = { rpm: '<path d="M3 17.5a9 9 0 1 1 18 0"/><path d="M12 17.5l4.5-5.5"/><path d="M5.6 12.6l1.3.7M12 8.5v1.5M18.4 12.6l-1.3.7M8.2 9.8l.8 1.1M15.8 9.8l-.8 1.1"/><circle cx="12" cy="17.5" r="1.2" fill="#f2f5f8"/>' };
+const barUnit = s => s.ldiv ? s.unit : (s.gunit||s.unit);   // Drehzahl im Balken: U/min statt x1000
 function barHTML(s, i){
-  return `<div class="dbar" id="db_${i}" data-b="${i}"><div class="dbh">${ICONS[s.id]
-      ? `<span class="n ic" title="${s.name}"><svg viewBox="-1 -1 26 26" fill="none" stroke="${GLOW}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[s.id]}</svg></span>`
+  return `<div class="dbar" id="db_${i}" data-b="${i}"><div class="dbh">${(ICONS[s.id]||BAR_ICONS[s.id])
+      ? `<span class="n ic" title="${s.name}"><svg viewBox="-1 -1 26 26" fill="none" stroke="${GLOW}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[s.id]||BAR_ICONS[s.id]}</svg></span>`
       : `<span class="n">${s.short||s.name}</span>`}
-    <span class="v" id="bv_${i}">–</span><small id="bu_${i}">${s.gunit||s.unit}</small></div>
+    <span class="v" id="bv_${i}">–</span><small id="bu_${i}">${barUnit(s)}</small></div>
     <div class="dtrack"><i id="bf_${i}"></i></div></div>`;
 }
 function openPicker(kind, i){
   const list = kind==='bar' ? cfg.bars.ids : cfg.slots[cfg.layout];
-  const cur = list[i];
-  $('pickTitle').textContent = kind==='bar' ? `Balken ${i+1} belegen` : `Rundinstrument ${i+1} belegen`;
-  $('pickOpts').innerHTML = SENSORS.filter(s=>s.id && (kind==='bar' || !s.noGauge))
+  const cur = list[i], isBar = kind!=='gauge';
+  $('pickTitle').textContent = isBar ? `Balken ${i+1} belegen` : `Rundinstrument ${i+1} belegen`;
+  $('pickOpts').innerHTML = SENSORS.filter(s=>s.id && (isBar || !s.noGauge))
     .map(s=>`<button data-id="${s.id}" class="${s.id===cur?'sel':''}">${s.name}${state[s.id].supported?'':' (n/v)'}</button>`).join('');
   $('pickOpts').querySelectorAll('button').forEach(b=>b.onclick=e=>{
     e.stopPropagation(); list[i]=b.dataset.id; saveCfg(); $('picker').hidden=true; buildDrive();
