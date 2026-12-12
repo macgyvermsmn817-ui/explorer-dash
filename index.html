@@ -784,6 +784,14 @@ const THERMO = (x,y,h) => `<path d="M${x-1.5} ${y}a1.5 1.5 0 0 1 3 0v${h}a3 3 0 
 const GEAR = (()=>{ let t=''; for (let k=0;k<8;k++){ const a=k*Math.PI/4, c=Math.cos(a), sn=Math.sin(a);
   t+=`M${(12+7*c).toFixed(2)} ${(12+7*sn).toFixed(2)}L${(12+9.6*c).toFixed(2)} ${(12+9.6*sn).toFixed(2)}`; }
   return `<circle cx="12" cy="12" r="7"/><path d="${t}" stroke-width="2.6"/>`; })();
+// Reifen: Auto von oben, das betreffende Rad gefüllt (0=VL, 1=VR, 2=HR, 3=HL)
+const TIRE = pos => {
+  const w=[[2.5,3.5],[17.5,3.5],[17.5,14.5],[2.5,14.5]];
+  return `<rect x="7.5" y="2.5" width="9" height="19" rx="3.2" opacity=".55"/><path d="M9 8.5h6M9 15.5h6" opacity=".55"/>` +
+    w.map(([x,y],i)=>i===pos
+      ? `<rect x="${x-.5}" y="${y-.5}" width="5" height="7" rx="1.2" fill="${GLOW}" stroke-width="1.6"/>`
+      : `<rect x="${x+.5}" y="${y+.5}" width="3" height="5" rx="1" stroke-width="1.1" opacity=".4"/>`).join('');
+};
 const ICONS = {
   coolant: THERMO(12,2.5,8.2)+'<path d="M13.5 5h2.5M13.5 7.5h2.5"/><path d="M2.5 18.5c1.6-1.3 3.2-1.3 4.8 0s3.2 1.3 4.8 0 3.2-1.3 4.8 0 3.2 1.3 4.8 0"/><path d="M2.5 22c1.6-1.3 3.2-1.3 4.8 0s3.2 1.3 4.8 0 3.2-1.3 4.8 0 3.2 1.3 4.8 0"/>',
   tft: GEAR+'<path d="M11 8.5a1 1 0 0 1 2 0v4.6a2 2 0 1 1-2 0z"/>',
@@ -800,6 +808,7 @@ const ICONS = {
   maf: '<path d="M2.5 8h11.5a3 3 0 1 0-3-3"/><path d="M2.5 12h18"/><path d="M2.5 16h11.5a3 3 0 1 1-3 3"/>',
   map: '<circle cx="12" cy="13" r="8.5"/><path d="M12 13l4.5-4.5"/><path d="M7 17.5h10M5.6 10l1.4.8M12 6v1.6M18.4 10l-1.4.8"/><path d="M10 2.5h4"/>',
   timing: '<path d="M13.5 2L5.5 13.5h6L10.5 22l8-11.5h-6z"/>',
+  tireFL: TIRE(0), tireFR: TIRE(1), tireRR: TIRE(2), tireRL: TIRE(3),
 };
 const GC = {cx:100, cy:100, a0:135, sweep:270};
 const gMin = s => s.gmin ?? s.min, gMax = s => s.gmax ?? s.max;
@@ -960,7 +969,9 @@ function bezelColor(s, v){
   return ZONE.normal;   // kein Idealbereich definiert: alles ohne Warnung ist ok
 }
 // Symbole nur für Balken (im Rundinstrument steht die Einheit groß unten)
-const BAR_ICONS = { rpm: '<path d="M3 17.5a9 9 0 1 1 18 0"/><path d="M12 17.5l4.5-5.5"/><path d="M5.6 12.6l1.3.7M12 8.5v1.5M18.4 12.6l-1.3.7M8.2 9.8l.8 1.1M15.8 9.8l-.8 1.1"/><circle cx="12" cy="17.5" r="1.2" fill="#f2f5f8"/>' };
+const BAR_ICONS = {
+  speed: '<path d="M4.5 16.5a8.5 8.5 0 1 1 15 0"/><path d="M12 15l5.5-3.2"/><circle cx="12" cy="15" r="1.3" fill="#f2f5f8"/><path d="M7.5 9.6l.9.9M12 6.8v1.3M16.5 9.6l-.9.9"/><path d="M2 20h6M10 20h4M16 20h6"/>',
+  rpm: '<path d="M3 17.5a9 9 0 1 1 18 0"/><path d="M12 17.5l4.5-5.5"/><path d="M5.6 12.6l1.3.7M12 8.5v1.5M18.4 12.6l-1.3.7M8.2 9.8l.8 1.1M15.8 9.8l-.8 1.1"/><circle cx="12" cy="17.5" r="1.2" fill="#f2f5f8"/>' };
 const barUnit = s => s.ldiv ? s.unit : (s.gunit||s.unit);   // Drehzahl im Balken: U/min statt x1000
 function barHTML(s, i){
   return `<div class="dbar" id="db_${i}" data-b="${i}"><div class="dbh">${(ICONS[s.id]||BAR_ICONS[s.id])
