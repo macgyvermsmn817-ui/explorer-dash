@@ -211,6 +211,21 @@ const SENSORS = [
   {id:'fuel',     name:'Tankinhalt',      short:'Tank', unit:'%',   pid:'2F', f:a=>a*100/255, min:0, max:100, warnLo:15, critLo:8, dec:0},
   {id:'runtime',  name:'Laufzeit seit Start', unit:'', pid:'1F', f:(a,b)=>a*256+b, min:0, max:3600, fmt:'time', noGauge:true},
 
+  {g:'Reifen & Batterie (Ford)'},
+  {id:'tireFL', name:'Reifendruck vorne links',  short:'Reifen VL', unit:'bar', bcm:'2813', f:(a,b)=>(a*256+b)/20*0.0689476, min:1.5, max:3.2, normal:[2.3,2.6], warnLo:2.1, critLo:1.8, warnHi:2.9, dec:2},
+  {id:'tireFR', name:'Reifendruck vorne rechts', short:'Reifen VR', unit:'bar', bcm:'2814', f:(a,b)=>(a*256+b)/20*0.0689476, min:1.5, max:3.2, normal:[2.3,2.6], warnLo:2.1, critLo:1.8, warnHi:2.9, dec:2},
+  {id:'tireRR', name:'Reifendruck hinten rechts',short:'Reifen HR', unit:'bar', bcm:'2815', f:(a,b)=>(a*256+b)/20*0.0689476, min:1.5, max:3.2, normal:[2.3,2.6], warnLo:2.1, critLo:1.8, warnHi:2.9, dec:2},
+  {id:'tireRL', name:'Reifendruck hinten links', short:'Reifen HL', unit:'bar', bcm:'2816', f:(a,b)=>(a*256+b)/20*0.0689476, min:1.5, max:3.2, normal:[2.3,2.6], warnLo:2.1, critLo:1.8, warnHi:2.9, dec:2},
+  {id:'batSoc',  name:'Batterie-Ladezustand', short:'Ladezustand', unit:'%',  bcm:'4028', f:a=>a, min:0, max:100, normal:[70,100], warnLo:50, critLo:35, dec:0},
+  {id:'batTemp', name:'Batterietemperatur',  short:'Batt.-Temp.', unit:'°C', bcm:'4029', f:a=>a-40, min:-20, max:70, cold:0, warnHi:55, critHi:65, dec:0},
+
+  {g:'Abgas & Diagnose'},
+  {id:'cat1',    name:'Kat-Temperatur Bank 1', short:'Kat B1', unit:'°C', pid:'3C', f:(a,b)=>(a*256+b)/10-40, min:0, max:1000, warnHi:850, critHi:950, dec:0},
+  {id:'cat2',    name:'Kat-Temperatur Bank 2', short:'Kat B2', unit:'°C', pid:'3D', f:(a,b)=>(a*256+b)/10-40, min:0, max:1000, warnHi:850, critHi:950, dec:0},
+  {id:'misfire', name:'Zündaussetzer (aktueller Zyklus)', short:'Aussetzer', unit:'', mode06:true, min:0, max:50, warnHi:1, critHi:10, dec:0},
+  {id:'kmClear', name:'km seit Fehlerspeicher gelöscht', short:'km seit Löschen', unit:'km', pid:'31', f:(a,b)=>a*256+b, min:0, max:20000, dec:0, noGauge:true},
+  {id:'warmups', name:'Warmlaufzyklen seit Löschen', short:'Warmläufe', unit:'', pid:'30', f:a=>a, min:0, max:255, dec:0, noGauge:true},
+
   {g:'Gemisch (Kraftstofftrimm)'},
   {id:'stft1', name:'STFT Bank 1', unit:'%', pid:'06', f:a=>(a-128)*100/128, min:-25, max:25, normal:[-10,10], warnHi:15, warnLo:-15, dec:1, center:true},
   {id:'ltft1', name:'LTFT Bank 1', unit:'%', pid:'07', f:a=>(a-128)*100/128, min:-25, max:25, normal:[-8,8], warnHi:10, warnLo:-10, critHi:20, critLo:-20, dec:1, center:true},
@@ -445,6 +460,46 @@ async function initElm(){
     if (v!=null){ oilViaFord=true; state.oil.supported=true; }
     log('Motoröltemp. (Ford 22 1310): '+(b ? `Rohdaten ${b.map(x=>x.toString(16).toUpperCase().padStart(2,'0')).join(' ')} → ${v==null?'unplausibel':v.toFixed(1)+' °C'}` : 'keine Antwort'));
   }
+  // Karosserie-Steuergerät (Reifendruck, Batterie-Management)
+  for (const s of SENSORS.filter(s=>s.bcm)) state[s.id].supported=false;
+  if (isCan){
+    await elm.send('ATSH726');
+    for (const s of SENSORS.filter(s=>s.bcm)){
+      const b = bytesAfter(await elm.send('22'+s.bcm), '62'+s.bcm);
+      state[s.id].supported = !!(b && b.length>=s.f.length);
+    }
+    await elm.send('ATSH7E0');
+    log('BCM-Werte: '+SENSORS.filter(s=>s.bcm && state[s.id].supported).map(s=>s.short).join(', '));
+  }
+  // Zündaussetzer (Mode 06)
+  state.misfire.supported = isCan && await readMisfire(true);
+}
+async function readBcm(){
+  const list = SENSORS.filter(s=>s.bcm && state[s.id].supported);
+  if (!list.length) return;
+  await elm.send('ATSH726');
+  for (const s of list){
+    const b = bytesAfter(await elm.send('22'+s.bcm), '62'+s.bcm);
+    let v = b && b.length>=s.f.length ? s.f(...b) : null;
+    if (s.id.startsWith('tire') && b && ((b[0]===0 && b[1]===0) || (b[0]===0xFF && b[1]===0xFF))) v=null; // Sensor (noch) nicht empfangen
+    setVal(s.id, v);
+  }
+  await elm.send('ATSH7E0');
+}
+// Mode 06: Datensätze à 9 Byte [MID TID UAS Wert(2) Min(2) Max(2)], TID 0C = Aussetzer im aktuellen Fahrzyklus
+async function readMisfire(probe=false){
+  let total=0, any=false; const per=[];
+  for (let mid=0xA2; mid<=0xA7; mid++){
+    const id=mid.toString(16).toUpperCase();
+    const b = bytesAfter(await elm.send('06'+id, 2000), '46'+id);
+    if (!b || !b.length){ per.push('–'); continue; }
+    const rec=[mid, ...b]; let c=null;
+    for (let i=0;i+8<rec.length;i+=9) if (rec[i]===mid && rec[i+1]===0x0C) c=rec[i+3]*256+rec[i+4];
+    if (c!=null){ any=true; total+=c; per.push(c); } else per.push('–');
+  }
+  if (!probe) setVal('misfire', any ? total : null);
+  log('Zündaussetzer je Zylinder 1–6: '+per.join(' / '));
+  return any;
 }
 
 async function readSensor(s){
@@ -470,12 +525,14 @@ async function readSensor(s){
 async function pollLoop(){
   let cycle=0;
   const fast = SENSORS.filter(s=>s.id && s.fast);
-  const slow = SENSORS.filter(s=>s.id && !s.fast && !s.calc);
+  const slow = SENSORS.filter(s=>s.id && !s.fast && !s.calc && !s.bcm && !s.mode06);
   while (running){
     if (paused){ await sleep(200); continue; }
     busyRead=true;
     for (const s of fast){ if (!running||paused) break; await readSensor(s); }
     if (cycle%5===0) for (const s of slow){ if (!running||paused) break; await readSensor(s); }
+    if (cycle%10===0 && running && !paused) await readBcm();
+    if (cycle%30===0 && running && !paused) await readMisfire();
     busyRead=false;
     computeConsumption(); render(); recordRow();
     cycle++; await sleep(30);
@@ -612,6 +669,8 @@ function startDemo(){
     setVal('iat', 18+3*Math.sin(t/20)); setVal('ambient', 4);
     setVal('vbat', 14.1+0.15*Math.sin(t)); setVal('vecu', 14.0+0.15*Math.sin(t));
     setVal('timing', 12+10*Math.sin(t/3)); setVal('fuel', 62-t*0.02); setVal('runtime', t*4);
+    setVal('tireFL',2.38); setVal('tireFR',2.41); setVal('tireRR',2.12); setVal('tireRL',2.40); setVal('batSoc',78); setVal('batTemp',12);
+    setVal('cat1', Math.min(620, 80+t*6)); setVal('cat2', Math.min(600, 75+t*6)); setVal('misfire',0); setVal('kmClear',4312); setVal('warmups',88);
     setVal('stft1', 4*Math.sin(t*2)); setVal('stft2', 3*Math.cos(t*2)); setVal('ltft1', 3.1); setVal('ltft2', 2.3);
     computeConsumption(); render(); recordRow();
   },250);
@@ -729,6 +788,7 @@ const ICONS = {
   iat: THERMO(6,3,10)+'<path d="M11 7.5h6.5a2.3 2.3 0 1 0-2.3-2.3"/><path d="M11 12h10"/><path d="M11 16.5h6.5a2.3 2.3 0 1 1-2.3 2.3"/>',
   ambient: THERMO(7,3,10)+'<path d="M17.5 3v10M13.2 5.5l8.6 5M13.2 10.5l8.6-5"/><path d="M16 3.6l1.5 1.2 1.5-1.2M16 12.4l1.5-1.2 1.5 1.2"/>',
   vbat: '<rect x="2.5" y="7" width="19" height="12" rx="1.2"/><path d="M6 7V5h3v2M15 7V5h3v2"/><path d="M5.5 13h4M14.5 13h4M16.5 11v4"/>',
+  batSoc: '<rect x="2.5" y="7" width="19" height="12" rx="1.2"/><path d="M6 7V5h3v2M15 7V5h3v2"/><path d="M6 11v4.5M9.5 11v4.5M13 11v4.5" stroke-width="2.2"/>',
   vecu: '<rect x="6" y="6" width="12" height="12" rx="1"/><path d="M9 3v3M12 3v3M15 3v3M9 18v3M12 18v3M15 18v3M3 9h3M3 12h3M3 15h3M18 9h3M18 12h3M18 15h3"/><path d="M13 8.5l-3 4h3.5l-2.5 3.5"/>',
   fuel: '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M2.5 21h13"/><rect x="6.5" y="5.5" width="5" height="4.5" rx=".5"/><path d="M14 9h2a1.6 1.6 0 0 1 1.6 1.6v6a1.4 1.4 0 0 0 2.8 0V8.2L18 5.5"/>',
   cons: '<path d="M12 2.5c3 4.2 6.2 7.5 6.2 11a6.2 6.2 0 0 1-12.4 0c0-3.5 3.2-6.8 6.2-11z"/><path d="M9.2 14.2a2.8 2.8 0 0 0 2.8 2.8"/>',
