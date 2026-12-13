@@ -191,6 +191,8 @@
 const SENSORS = [
   {g:'Fahrt'},
   {id:'rpm',   name:'Drehzahl',        unit:'U/min', pid:'0C', f:(a,b)=>(a*256+b)/4, min:0, max:6500, gmax:7000, ldiv:1000, gunit:'x1000 U/min', normal:[1200,3000], warnHi:5500, critHi:6200, dec:0, fast:true, gauge:true},
+  {id:'prndl', name:'Wählhebel (P/R/N/D)', short:'Wählhebel', unit:'', ford22:'1E18', fmt:'prndl', min:0, max:1, dec:0, fast:true, noGauge:true, badge:'Ford'},
+  {id:'gearRaw', name:'Gang? (Ford 1E12, roh, unbestätigt)', short:'Gang? roh', unit:'', ford22:'1E12', min:0, max:6, dec:0, fast:true, noGauge:true, badge:'Test'},
   {id:'speed', name:'Geschwindigkeit', short:'Tempo', unit:'km/h',  pid:'0D', f:a=>a, min:0, max:200, gmax:220, major:20, mid:10, minor:5, mph:true, ring:true, ideal:[[45,55],[95,105],[115,125]], dec:0, fast:true, gauge:true},
 
   {g:'Temperaturen'},
@@ -278,6 +280,10 @@ function level(s, v){
 }
 const COLORS = {'':'var(--ok)', warn:'var(--warn)', crit:'var(--crit)'};
 const fmtNum = (v,d=0) => v==null||!isFinite(v) ? '–' : v.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d});
+// Wählhebel: Ford PCM 22 1E18, letztes Byte (13.12.2026 im Stand ermittelt). M noch unbekannt -> Rohcode.
+const PRNDL = {0x06:'P', 0x0C:'R', 0x05:'N', 0x09:'D'};
+const fmtPrndl = v => v==null ? '–' : (PRNDL[v] || '? '+v.toString(16).toUpperCase().padStart(2,'0'));
+const fmtVal = (s,v) => s.fmt==='time' ? fmtTime(v) : s.fmt==='prndl' ? fmtPrndl(v) : fmtNum(v, s.dec);
 const fmtTime = s => s==null ? '–' : `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 
 function render(){
@@ -291,11 +297,11 @@ function render(){
       if (state.speed.v>3 && v!=null){ unit='L/100 km'; } else { unit='L/h'; shown=lh; max=6; }
       $('u_cons').textContent = unit;
     }
-    const txt = !st.supported ? 'n/v' : s.fmt==='time' ? fmtTime(shown) : fmtNum(shown, s.dec);
+    const txt = !st.supported ? 'n/v' : fmtVal(s, shown);
     $('v_'+s.id).textContent = txt;
     const lv = level(s, v);
     tile.classList.toggle('warn', lv==='warn'); tile.classList.toggle('crit', lv==='crit');
-    const frac = shown==null ? 0 : Math.max(0, Math.min(1, (shown - s.min)/(max - s.min)));
+    const frac = shown==null ? 0 : s.fmt==='prndl' ? (PRNDL[shown]?1:0) : Math.max(0, Math.min(1, (shown - s.min)/(max - s.min)));
     if (s.gauge){
       const p = $('arc_'+s.id);
       p.setAttribute('d', frac>0.003 ? arcPath(75,70,58,A0,A0+(A1-A0)*frac) : '');
@@ -308,7 +314,7 @@ function render(){
       } else b.style.width = (frac*100)+'%';
       b.style.background = COLORS[lv];
     }
-    if (st.min!=null && s.fmt!=='time' && s.id!=='cons')
+    if (st.min!=null && !s.fmt && s.id!=='cons')
       $('mm_'+s.id).textContent = `min ${fmtNum(st.min,s.dec)} · max ${fmtNum(st.max,s.dec)}`;
   }
   if (!$('drive').hidden) renderDrive();
@@ -455,6 +461,12 @@ async function initElm(){
   }
   state.tft.supported = !!tftHeader;
   log('Getriebeöltemp.: '+(tftHeader?`gefunden auf ${tftHeader}`:'keine Antwort'));
+  // Ford-Mode-22-Werte am PCM (Wählhebel, Gang-Test)
+  for (const s of SENSORS.filter(s=>s.ford22)){
+    const b = isCan ? bytesAfter(await elm.send('22'+s.ford22), '62'+s.ford22) : null;
+    state[s.id].supported = !!(b && b.length);
+    log(`${s.short} (22 ${s.ford22}): `+(b ? b.map(x=>x.toString(16).toUpperCase().padStart(2,'0')).join(' ') : 'keine Antwort'));
+  }
   // Motoröltemperatur: Standard-PID 5C fehlt beim Explorer -> Ford-DID 22 1310 probieren
   oilViaFord=false;
   if (isCan && !supported.has('5C')){
@@ -513,6 +525,10 @@ async function readSensor(s){
   }
   if (s.id==='oil' && oilViaFord){
     setVal('oil', decodeFordOil(bytesAfter(await elm.send('221310'), '621310'))); return;
+  }
+  if (s.ford22){   // PCM (7E0) ist Standard-Header
+    const b = bytesAfter(await elm.send('22'+s.ford22), '62'+s.ford22);
+    setVal(s.id, b && b.length ? b[b.length-1] : null); return;
   }
   if (s.ford){
     if (tftHeader!=='7E0') await elm.send('ATSH'+tftHeader);
@@ -604,7 +620,7 @@ let rec=null;
 function recordRow(){
   if (!rec) return;
   const now=Date.now(); if (now-rec.last<500) return; rec.last=now;
-  rec.rows.push([new Date(now).toISOString(), ...rec.cols.map(id=>state[id].v==null?'':String(+state[id].v.toFixed(3)).replace('.',','))]);
+  rec.rows.push([new Date(now).toISOString(), ...rec.cols.map(id=>state[id].v==null?'':S[id].fmt==='prndl'?fmtPrndl(state[id].v):String(+state[id].v.toFixed(3)).replace('.',','))]);
 }
 function updateRecUI(){
   const on=!!rec;
@@ -665,7 +681,7 @@ function startDemo(){
     t+=0.25;
     const spd = Math.max(0, 55+45*Math.sin(t/9));
     const rpm = 750 + spd*28 + 400*Math.max(0,Math.sin(t*1.3));
-    setVal('speed',spd); setVal('rpm',rpm);
+    setVal('speed',spd); setVal('rpm',rpm); setVal('prndl', spd>1?0x09:0x06); setVal('gearRaw', Math.min(6, 1+Math.floor(spd/25)));
     setVal('load', 18+40*Math.max(0,Math.sin(t*1.3))); setVal('throttle', 10+35*Math.max(0,Math.sin(t*1.3)));
     setVal('maf', rpm/120); setVal('map', 30+50*Math.max(0,Math.sin(t*1.3)));
     setVal('coolant', Math.min(92, 40+t*1.5)); setVal('tft', Math.min(88, 25+t*1.0)); setVal('oil', Math.min(98,35+t*1.2));
@@ -958,9 +974,9 @@ function renderDrive(){
     const s=S[id], st=state[id], el=$('db_'+i); if (!el) return;
     let v=st.v, unit=barUnit(s), lo=gMin(s), hi=gMax(s);
     if (id==='cons' && !(state.speed.v>3)){ v=st.lh; unit='L/h'; hi=6; }   // im Stand L/h
-    $('bv_'+i).textContent = !st.supported ? 'n/v' : s.fmt==='time' ? fmtTime(v) : fmtNum(v, s.dec);
+    $('bv_'+i).textContent = !st.supported ? 'n/v' : fmtVal(s, v);
     $('bu_'+i).textContent = unit;
-    const frac = v==null ? 0 : Math.max(0, Math.min(1, (v-lo)/(hi-lo)));
+    const frac = v==null ? 0 : s.fmt==='prndl' ? (PRNDL[v]?1:0) : Math.max(0, Math.min(1, (v-lo)/(hi-lo)));
     const fill=$('bf_'+i), lv=level(s, st.v);
     if (s.center && v!=null){ const c=(0-lo)/(hi-lo); fill.style.left=(Math.min(frac,c)*100)+'%'; fill.style.width=(Math.max(Math.abs(frac-c),.01)*100)+'%'; }
     else { fill.style.left='0'; fill.style.width=(frac*100)+'%'; }
@@ -982,6 +998,8 @@ function bezelColor(s, v){
 }
 // Symbole nur für Balken (im Rundinstrument steht die Einheit groß unten)
 const BAR_ICONS = {
+  prndl: '<circle cx="12" cy="5.5" r="3.2"/><path d="M12 8.7V17"/><rect x="5" y="17" width="14" height="5" rx="1.5"/>',
+  gearRaw: GEAR,
   speed: '<path d="M4.5 16.5a8.5 8.5 0 1 1 15 0"/><path d="M12 15l5.5-3.2"/><circle cx="12" cy="15" r="1.3" fill="#f2f5f8"/><path d="M7.5 9.6l.9.9M12 6.8v1.3M16.5 9.6l-.9.9"/><path d="M2 20h6M10 20h4M16 20h6"/>',
   rpm: '<path d="M3 17.5a9 9 0 1 1 18 0"/><path d="M12 17.5l4.5-5.5"/><path d="M5.6 12.6l1.3.7M12 8.5v1.5M18.4 12.6l-1.3.7M8.2 9.8l.8 1.1M15.8 9.8l-.8 1.1"/><circle cx="12" cy="17.5" r="1.2" fill="#f2f5f8"/>' };
 const barUnit = s => s.ldiv ? s.unit : (s.gunit||s.unit);   // Drehzahl im Balken: U/min statt x1000

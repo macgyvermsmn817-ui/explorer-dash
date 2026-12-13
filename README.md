@@ -45,3 +45,8 @@ dann am TCM (`7E1`) abgefragt. Nach 15–20 Min. Fahrt sollte der Wert grob im B
 
 ## Grenzwerte anpassen
 In `index.html` oben im Array `SENSORS`: `warnHi`, `critHi`, `warnLo`, `critLo`.
+
+## Wählhebel (Ford 22 1E18)
+Letztes Byte der PCM-Antwort auf `22 1E18`: `06` = P, `0C` = R, `05` = N, `09` = D (am 13.12.2026 im Stand ermittelt).
+Unbekannte Codes (z. B. M) zeigt die App als „? XX“ an. Zusätzlich läuft `22 1E12` als Testwert „Gang? roh“ mit,
+um bei einer Fahrt in M die Gang-Codes zu bestätigen.
