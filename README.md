@@ -50,3 +50,8 @@ In `index.html` oben im Array `SENSORS`: `warnHi`, `critHi`, `warnLo`, `critLo`.
 Letztes Byte der PCM-Antwort auf `22 1E18`: `06` = P, `0C` = R, `05` = N, `09` = D (am 13.12.2026 im Stand ermittelt).
 Unbekannte Codes (z. B. M) zeigt die App als „? XX“ an. Zusätzlich läuft `22 1E12` als Testwert „Gang? roh“ mit,
 um bei einer Fahrt in M die Gang-Codes zu bestätigen.
+
+## Kombi-Balken (Fahrseite)
+Im Bearbeiten-Modus stehen ganz oben in der Auswahl (⧉):
+- **Wählhebel + Gang**: Buchstabe P/R/N/D, in D (oder M) dazu der Gang 1–6 mit 6 Segmenten. Der Gang aus `22 1E12` ist noch unbestätigt und trägt deshalb ein „?“ (`GEAR_CONFIRMED` in `index.html`).
+- **Reifendruck vorne / hinten**: links und rechts in einem Balken, jede Seite mit eigener Warnfarbe. In schmalen Feldern untereinander.

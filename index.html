@@ -77,6 +77,19 @@
   .dbh .v{font-size:30px;line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}
   .dbh small{font-size:15px;color:#c9d3de}
   .dbh .n.ic{display:flex;align-self:center} .dbh .n.ic svg{width:30px;height:30px}
+  .dbar.combo{container-type:inline-size}
+  .dpair{display:flex;gap:8px;margin-top:2px} .dpair>div{flex:1;min-width:0}
+  .dpair .pv{display:flex;align-items:baseline;gap:4px;white-space:nowrap}
+  .dpair .pv b{font-size:24px;line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}
+  .dpair .pv span{font-size:13px;color:#8a96a3;font-weight:600}
+  .dpair .dtrack{height:9px;margin-top:2px}
+  .dpair .dtrack.warn i{background:var(--warn)} .dpair .dtrack.crit i{background:var(--crit)}
+  @container (max-width:175px){ .dpair{flex-direction:column;gap:4px} .dbar.shiftc .dbh .n.ic{display:none} .dbar.shiftc .dbh{justify-content:center} }
+  .dbar.combo .dbh .n.ic{flex:none}
+  .dbh .v .g{font-size:.7em;color:var(--accent);margin-left:4px}
+  .dseg{display:flex;gap:3px;margin-top:3px} .dseg i{flex:1;height:12px;border-radius:3px;background:#1a222d;transition:background .2s}
+  .dseg i.on{background:var(--ok)} .dseg i.cur{background:var(--accent)}
+  #dg.lb16 .dseg i{height:13px}
   .dtrack{position:relative;height:12px;background:#1a222d;border-radius:5px;margin-top:3px;overflow:hidden}
   .dtrack i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--ok);border-radius:5px;transition:width .3s,left .3s,background .2s}
   .dzones{position:relative;height:3px;margin-top:2px}
@@ -238,6 +251,16 @@ const SENSORS = [
   {id:'ltft2', name:'LTFT Bank 2', unit:'%', pid:'09', f:a=>(a-128)*100/128, min:-25, max:25, normal:[-8,8], warnHi:10, warnLo:-10, critHi:20, critLo:-20, dec:1, center:true},
 ];
 const S = Object.fromEntries(SENSORS.filter(s=>s.id).map(s=>[s.id,s]));
+// Kombi-Balken (nur Fahrseite): mehrere Werte in einem Balken
+const COMBOS = [
+  {id:'shift', name:'Wählhebel + Gang', short:'Hebel/Gang', combo:'shift', parts:['prndl','gearRaw'], noGauge:true},
+  {id:'tireF', name:'Reifendruck vorne (links | rechts)', short:'Reifen vorne', combo:'pair', parts:['tireFL','tireFR'], tags:['L','R'], unit:'bar', noGauge:true},
+  {id:'tireR', name:'Reifendruck hinten (links | rechts)', short:'Reifen hinten', combo:'pair', parts:['tireRL','tireRR'], tags:['L','R'], unit:'bar', noGauge:true},
+];
+for (const c of COMBOS) S[c.id]=c;
+const isSup = s => s.combo ? s.parts.some(p=>state[p].supported) : state[s.id].supported;
+// Gang aus 22 1E12 ist noch nicht per Fahrt in M bestätigt -> „?“ hinter der Gangzahl
+const GEAR_CONFIRMED = false;
 
 // Bekannte BLE-UART-Services von ELM327-BLE-Adaptern (Veepeak/OBDLink: FFF0)
 const BLE_SERVICES = [0xfff0, 0xffe0, 0x18f0, 0xffd0, 'e7810a71-73ae-499d-8c15-faa9aef0c3f2'];
@@ -802,9 +825,9 @@ const GEAR = (()=>{ let t=''; for (let k=0;k<8;k++){ const a=k*Math.PI/4, c=Math
   return `<circle cx="12" cy="12" r="7"/><path d="${t}" stroke-width="2.6"/>`; })();
 // Reifen: Auto von oben, das betreffende Rad gefüllt (0=VL, 1=VR, 2=HR, 3=HL)
 const TIRE = pos => {
-  const w=[[2.5,3.5],[17.5,3.5],[17.5,14.5],[2.5,14.5]];
+  const w=[[2.5,3.5],[17.5,3.5],[17.5,14.5],[2.5,14.5]], sel=[].concat(pos);
   return `<rect x="7.5" y="2.5" width="9" height="19" rx="3.2" opacity=".55"/><path d="M9 8.5h6M9 15.5h6" opacity=".55"/>` +
-    w.map(([x,y],i)=>i===pos
+    w.map(([x,y],i)=>sel.includes(i)
       ? `<rect x="${x-.5}" y="${y-.5}" width="5" height="7" rx="1.2" fill="${GLOW}" stroke-width="1.6"/>`
       : `<rect x="${x+.5}" y="${y+.5}" width="3" height="5" rx="1" stroke-width="1.1" opacity=".4"/>`).join('');
 };
@@ -829,7 +852,7 @@ const ICONS = {
   maf: '<path d="M2.5 8h11.5a3 3 0 1 0-3-3"/><path d="M2.5 12h18"/><path d="M2.5 16h11.5a3 3 0 1 1-3 3"/>',
   map: '<circle cx="12" cy="13" r="8.5"/><path d="M12 13l4.5-4.5"/><path d="M7 17.5h10M5.6 10l1.4.8M12 6v1.6M18.4 10l-1.4.8"/><path d="M10 2.5h4"/>',
   timing: '<path d="M13.5 2L5.5 13.5h6L10.5 22l8-11.5h-6z"/>',
-  tireFL: TIRE(0), tireFR: TIRE(1), tireRR: TIRE(2), tireRL: TIRE(3),
+  tireFL: TIRE(0), tireFR: TIRE(1), tireRR: TIRE(2), tireRL: TIRE(3), tireF: TIRE([0,1]), tireR: TIRE([3,2]),
   runtime: '<circle cx="12" cy="13.5" r="8"/><path d="M12 13.5V9.2M12 13.5l3 2"/><path d="M10 2.5h4M12 2.5v3M18.6 6.4l1.6-1.6"/>',
   stft1: TRIM('S1'), ltft1: TRIM('L1'), stft2: TRIM('S2'), ltft2: TRIM('L2'),
   cat1: CAT('1'), cat2: CAT('2'),
@@ -923,7 +946,7 @@ const LAYOUT_N = {'24':6, '2':2, '3':3, '4':4, 'b16':16};
 const DEFAULT_SLOTS = {
   '24':['speed','rpm','coolant','tft','vbat','fuel'], '2':['speed','rpm'], '3':['rpm','coolant','tft'],
   '4':['speed','rpm','coolant','vbat'],
-  'b16':['speed','rpm','coolant','tft', 'iat','ambient','vbat','batSoc', 'load','throttle','cons','fuel', 'tireFL','tireFR','tireRL','tireRR'] };
+  'b16':['speed','rpm','coolant','tft', 'iat','ambient','vbat','batSoc', 'load','throttle','cons','fuel', 'shift','tireF','tireR','batTemp'] };
 const DEFAULT_BARS = {n:3, ids:['cons','load','ambient','iat']};
 const BAR_COUNTS = [0,2,3,4];
 function loadCfg(){
@@ -972,6 +995,7 @@ function renderDrive(){
   const barList = barPage ? cfg.slots.b16.map((id,i)=>[id,100+i]) : cfg.bars.ids.slice(0,cfg.bars.n).map((id,i)=>[id,i]);
   barList.forEach(([id,i])=>{
     const s=S[id], st=state[id], el=$('db_'+i); if (!el) return;
+    if (s.combo){ renderCombo(s, i, el); return; }
     let v=st.v, unit=barUnit(s), lo=gMin(s), hi=gMax(s);
     if (id==='cons' && !(state.speed.v>3)){ v=st.lh; unit='L/h'; hi=6; }   // im Stand L/h
     $('bv_'+i).textContent = !st.supported ? 'n/v' : fmtVal(s, v);
@@ -983,6 +1007,28 @@ function renderDrive(){
     fill.style.background = lv ? COLORS[lv] : (s.cold!=null && st.v!=null && st.v<s.cold) ? ZONE.cold : COLORS[''];
     el.classList.toggle('warn', lv==='warn'); el.classList.toggle('crit', lv==='crit'); el.classList.toggle('na', !st.supported);
   });
+}
+function renderCombo(s, i, el){
+  el.classList.toggle('na', !isSup(s));
+  if (s.combo==='pair'){
+    let worst='';
+    s.parts.forEach((p,k)=>{
+      const ps=S[p], st=state[p], v=st.v, lv=level(ps, v);
+      $(`bv_${i}_${k}`).textContent = !st.supported ? 'n/v' : fmtNum(v, ps.dec);
+      const frac = v==null ? 0 : Math.max(0, Math.min(1, (v-gMin(ps))/(gMax(ps)-gMin(ps))));
+      $(`bf_${i}_${k}`).style.width = (frac*100)+'%';
+      const t=$(`bt_${i}_${k}`); t.classList.toggle('warn', lv==='warn'); t.classList.toggle('crit', lv==='crit');
+      if (lv==='crit' || (lv==='warn' && !worst)) worst=lv;
+    });
+    el.classList.toggle('warn', worst==='warn'); el.classList.toggle('crit', worst==='crit');
+  } else {
+    const pv=state.prndl.v, gv=state.gearRaw.v, letter=PRNDL[pv];
+    // Gang nur zeigen, wenn eine Fahrstufe drin ist (D oder unbekannter Code wie M)
+    const showGear = pv!=null && letter!=='P' && letter!=='R' && letter!=='N' && gv>=1 && gv<=6;
+    $('bv_'+i).innerHTML = !state.prndl.supported ? 'n/v' : fmtPrndl(pv) + (showGear ? `<span class="g">${gv}</span>` : '');
+    $('bu_'+i).textContent = showGear && !GEAR_CONFIRMED ? '?' : '';
+    for (let g=1; g<=6; g++){ const seg=$(`bg_${i}_${g}`); seg.classList.toggle('cur', showGear && g===gv); seg.classList.toggle('on', showGear && g<gv); }
+  }
 }
 // Umrandung: rot/orange bei Warnung, blau wenn kalt, grün im Idealbereich, sonst grau.
 // ideal (nur Umrandung, mehrere Bereiche möglich, z. B. Tempo 45–55, 95–105, 115–125) hat Vorrang vor normal (grüner Skalenbogen).
@@ -1000,10 +1046,16 @@ function bezelColor(s, v){
 const BAR_ICONS = {
   prndl: '<circle cx="12" cy="5.5" r="3.2"/><path d="M12 8.7V17"/><rect x="5" y="17" width="14" height="5" rx="1.5"/>',
   gearRaw: GEAR,
+  shift: '<circle cx="12" cy="5.5" r="3.2"/><path d="M12 8.7V17"/><rect x="5" y="17" width="14" height="5" rx="1.5"/>',
   speed: '<path d="M4.5 16.5a8.5 8.5 0 1 1 15 0"/><path d="M12 15l5.5-3.2"/><circle cx="12" cy="15" r="1.3" fill="#f2f5f8"/><path d="M7.5 9.6l.9.9M12 6.8v1.3M16.5 9.6l-.9.9"/><path d="M2 20h6M10 20h4M16 20h6"/>',
   rpm: '<path d="M3 17.5a9 9 0 1 1 18 0"/><path d="M12 17.5l4.5-5.5"/><path d="M5.6 12.6l1.3.7M12 8.5v1.5M18.4 12.6l-1.3.7M8.2 9.8l.8 1.1M15.8 9.8l-.8 1.1"/><circle cx="12" cy="17.5" r="1.2" fill="#f2f5f8"/>' };
 const barUnit = s => s.ldiv ? s.unit : (s.gunit||s.unit);   // Drehzahl im Balken: U/min statt x1000
+const iconSpan = s => `<span class="n ic" title="${s.name}"><svg viewBox="-1 -1 26 26" fill="none" stroke="${GLOW}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[s.id]||BAR_ICONS[s.id]}</svg></span>`;
 function barHTML(s, i){
+  if (s.combo==='pair') return `<div class="dbar combo" id="db_${i}" data-b="${i}"><div class="dbh">${iconSpan(s)}<small>${s.unit}</small></div>
+    <div class="dpair">${s.parts.map((p,k)=>`<div><div class="pv"><span>${s.tags[k]}</span><b id="bv_${i}_${k}">–</b></div><div class="dtrack" id="bt_${i}_${k}"><i id="bf_${i}_${k}"></i></div></div>`).join('')}</div></div>`;
+  if (s.combo==='shift') return `<div class="dbar combo shiftc" id="db_${i}" data-b="${i}"><div class="dbh">${iconSpan(s)}<span class="v" id="bv_${i}">–</span><small id="bu_${i}"></small></div>
+    <div class="dseg">${[1,2,3,4,5,6].map(g=>`<i id="bg_${i}_${g}"></i>`).join('')}</div></div>`;
   return `<div class="dbar" id="db_${i}" data-b="${i}"><div class="dbh">${(ICONS[s.id]||BAR_ICONS[s.id])
       ? `<span class="n ic" title="${s.name}"><svg viewBox="-1 -1 26 26" fill="none" stroke="${GLOW}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[s.id]||BAR_ICONS[s.id]}</svg></span>`
       : `<span class="n">${s.short||s.name}</span>`}
@@ -1014,8 +1066,8 @@ function openPicker(kind, i){
   const list = kind==='bar' ? cfg.bars.ids : cfg.slots[cfg.layout];
   const cur = list[i], isBar = kind!=='gauge';
   $('pickTitle').textContent = isBar ? `Balken ${i+1} belegen` : `Rundinstrument ${i+1} belegen`;
-  $('pickOpts').innerHTML = SENSORS.filter(s=>s.id && (isBar || !s.noGauge))
-    .map(s=>`<button data-id="${s.id}" class="${s.id===cur?'sel':''}">${s.name}${state[s.id].supported?'':' (n/v)'}</button>`).join('');
+  $('pickOpts').innerHTML = [...(isBar?COMBOS:[]), ...SENSORS.filter(s=>s.id && (isBar || !s.noGauge))]
+    .map(s=>`<button data-id="${s.id}" class="${s.id===cur?'sel':''}">${s.combo?'⧉ ':''}${s.name}${isSup(s)?'':' (n/v)'}</button>`).join('');
   $('pickOpts').querySelectorAll('button').forEach(b=>b.onclick=e=>{
     e.stopPropagation(); list[i]=b.dataset.id; saveCfg(); $('picker').hidden=true; buildDrive();
   });
