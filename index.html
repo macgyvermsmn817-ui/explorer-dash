@@ -92,6 +92,22 @@
   .dshift span{font-size:11px;color:#8a96a3;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
   .dshift b{font-size:clamp(18px,26cqi,34px);line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
   .dshift b sup{font-size:.45em;color:#8a96a3;margin-left:1px}
+  /* Kombis in der unteren Balkenleiste: einzeilig, gleiche Höhe wie normale Balken */
+  #dbars .dbar.combo{display:flex;align-items:center;gap:8px}
+  #dbars .dbar.combo .dbh{flex:none} #dbars .dbar.combo .dbh small{display:none}
+  #dbars .dpair,#dbars .dshift{flex:1;min-width:0;margin-top:0}
+  #dbars .dpair .pv{justify-content:center} #dbars .dpair .pv span{display:none}
+  #dbars .dpair .pv b{font-size:clamp(12px,calc((100cqi - 44px)/4.8),30px)} #dbars .dpair .dtrack{height:12px;margin-top:3px}
+  #dbars .dshift>div{position:relative;justify-content:center;padding:10px 0 2px}
+  #dbars .dshift span{position:absolute;top:2px;left:5px;font-size:9px}
+  #dbars .dshift b{font-size:clamp(16px,calc((100cqi - 44px)/3),30px)}
+  .dbar .ax{display:none}
+  @container (max-width:169px){
+    #dbars .dbar.combo .dbh{display:none}
+    #dbars .dpair .pv b{font-size:clamp(12px,18cqi,30px)} #dbars .dpair{padding-top:8px}
+    #dbars .dshift b{font-size:clamp(16px,26cqi,30px)}
+    #dbars .ax{display:block;position:absolute;top:2px;left:8px;font-size:9px;color:#8a96a3;font-weight:600;letter-spacing:.04em}
+  }
   .dtrack{position:relative;height:12px;background:#1a222d;border-radius:5px;margin-top:3px;overflow:hidden}
   .dtrack i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--ok);border-radius:5px;transition:width .3s,left .3s,background .2s}
   .dzones{position:relative;height:3px;margin-top:2px}
@@ -256,8 +272,8 @@ const S = Object.fromEntries(SENSORS.filter(s=>s.id).map(s=>[s.id,s]));
 // Kombi-Balken (nur Fahrseite): mehrere Werte in einem Balken
 const COMBOS = [
   {id:'shift', name:'Wählhebel + Gang', short:'Hebel/Gang', combo:'shift', parts:['prndl','gearRaw'], noGauge:true},
-  {id:'tireF', name:'Reifendruck vorne (links | rechts)', short:'Reifen vorne', combo:'pair', parts:['tireFL','tireFR'], tags:['L','R'], unit:'bar', noGauge:true},
-  {id:'tireR', name:'Reifendruck hinten (links | rechts)', short:'Reifen hinten', combo:'pair', parts:['tireRL','tireRR'], tags:['L','R'], unit:'bar', noGauge:true},
+  {id:'tireF', name:'Reifendruck vorne (links | rechts)', short:'Reifen vorne', combo:'pair', parts:['tireFL','tireFR'], tags:['L','R'], unit:'bar', ax:'VORNE', noGauge:true},
+  {id:'tireR', name:'Reifendruck hinten (links | rechts)', short:'Reifen hinten', combo:'pair', parts:['tireRL','tireRR'], tags:['L','R'], unit:'bar', ax:'HINTEN', noGauge:true},
 ];
 for (const c of COMBOS) S[c.id]=c;
 const isSup = s => s.combo ? s.parts.some(p=>state[p].supported) : state[s.id].supported;
@@ -1053,7 +1069,7 @@ const BAR_ICONS = {
 const barUnit = s => s.ldiv ? s.unit : (s.gunit||s.unit);   // Drehzahl im Balken: U/min statt x1000
 const iconSpan = s => `<span class="n ic" title="${s.name}"><svg viewBox="-1 -1 26 26" fill="none" stroke="${GLOW}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[s.id]||BAR_ICONS[s.id]}</svg></span>`;
 function barHTML(s, i){
-  if (s.combo==='pair') return `<div class="dbar combo" id="db_${i}" data-b="${i}"><div class="dbh">${iconSpan(s)}<small>${s.unit}</small></div>
+  if (s.combo==='pair') return `<div class="dbar combo" id="db_${i}" data-b="${i}"><span class="ax">${s.ax}</span><div class="dbh">${iconSpan(s)}<small>${s.unit}</small></div>
     <div class="dpair">${s.parts.map((p,k)=>`<div><div class="pv"><span>${s.tags[k]}</span><b id="bv_${i}_${k}">–</b></div><div class="dtrack" id="bt_${i}_${k}"><i id="bf_${i}_${k}"></i></div></div>`).join('')}</div></div>`;
   if (s.combo==='shift') return `<div class="dbar combo shiftc" id="db_${i}" data-b="${i}"><div class="dbh">${iconSpan(s)}</div>
     <div class="dshift"><div><span>Hebel</span><b id="bv_${i}">–</b></div><div><span>Gang</span><b id="bg_${i}">–</b></div></div></div>`;
