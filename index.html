@@ -92,21 +92,22 @@
   .dshift span{font-size:11px;color:#8a96a3;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
   .dshift b{font-size:clamp(18px,26cqi,34px);line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
   .dshift b sup{font-size:.45em;color:#8a96a3;margin-left:1px}
-  /* Kombis in der unteren Balkenleiste: einzeilig, gleiche Höhe wie normale Balken */
-  #dbars .dbar.combo{display:flex;align-items:center;gap:8px}
-  #dbars .dbar.combo .dbh{flex:none} #dbars .dbar.combo .dbh small{display:none}
-  #dbars .dpair,#dbars .dshift{flex:1;min-width:0;margin-top:0}
-  #dbars .dpair .pv{justify-content:center} #dbars .dpair .pv span{display:none}
-  #dbars .dpair .pv b{font-size:clamp(12px,calc((100cqi - 44px)/4.8),30px)} #dbars .dpair .dtrack{height:12px;margin-top:3px}
-  #dbars .dshift>div{position:relative;justify-content:center;padding:10px 0 2px}
-  #dbars .dshift span{position:absolute;top:2px;left:5px;font-size:9px}
-  #dbars .dshift b{font-size:clamp(16px,calc((100cqi - 44px)/3),30px)}
+  /* Kombis auf der Fahrseite: einzeilig, gleiche Höhe wie normale Balken */
+  #drive .dbar.combo.combo{display:flex;flex-direction:row;align-items:center;justify-content:flex-start;gap:8px}
+  #drive .dbar.shiftc .dbh{display:none}
+  #drive .dbar.combo .dbh{flex:none} #drive .dbar.combo .dbh small{display:none}
+  #drive .dpair,#drive .dshift{flex:1;min-width:0;margin-top:0}
+  #drive .dpair .pv{justify-content:center} #drive .dpair .pv span{display:none}
+  #drive .dpair .pv b{font-size:clamp(12px,calc((100cqi - 44px)/4.8),30px)} #drive .dpair .dtrack{height:12px;margin-top:3px}
+  #drive .dshift>div{position:relative;justify-content:center;padding:10px 0 2px}
+  #drive .dshift span{position:absolute;top:2px;left:5px;font-size:9px}
+  #drive .dshift b{font-size:clamp(16px,calc((100cqi - 44px)/3),30px)}
   .dbar .ax{display:none}
   @container (max-width:169px){
-    #dbars .dbar.combo .dbh{display:none}
-    #dbars .dpair .pv b{font-size:clamp(12px,18cqi,30px)} #dbars .dpair{padding-top:8px}
-    #dbars .dshift b{font-size:clamp(16px,26cqi,30px)}
-    #dbars .ax{display:block;position:absolute;top:2px;left:8px;font-size:9px;color:#8a96a3;font-weight:600;letter-spacing:.04em}
+    #drive .dbar.combo .dbh{display:none}
+    #drive .dpair .pv b{font-size:clamp(12px,18cqi,30px)} #drive .dpair{padding-top:8px}
+    #drive .dshift b{font-size:clamp(16px,26cqi,30px)}
+    #drive .ax{display:block;position:absolute;top:2px;left:8px;font-size:9px;color:#8a96a3;font-weight:600;letter-spacing:.04em}
   }
   .dtrack{position:relative;height:12px;background:#1a222d;border-radius:5px;margin-top:3px;overflow:hidden}
   .dtrack i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--ok);border-radius:5px;transition:width .3s,left .3s,background .2s}
