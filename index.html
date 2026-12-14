@@ -221,6 +221,16 @@
 
 <main id="grid"></main>
 
+<section id="gpsPanel" class="panel">
+  <h2>GPS-Tempolimit</h2>
+  <div class="hint">Zeigt das Tempolimit der Straße, auf der du fährst (Daten: OpenStreetMap), und färbt den Tacho passend:
+    grün innerhalb der Messtoleranz, orange darüber, rot ab 21 km/h zu schnell. Braucht Standortfreigabe und mobiles Internet.
+    Die Kartendaten sind nicht überall vollständig – maßgeblich sind immer die Schilder.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+    <button id="btnGps" class="primary">GPS-Tempolimit an</button><span id="gpsStatus" class="hint"></span>
+  </div>
+</section>
+
 <section id="dtcPanel" class="panel" hidden>
   <h2>Fehlerspeicher</h2>
   <div id="dtcList" class="hint">–</div>
@@ -287,6 +297,7 @@ const SENSORS = [
   {id:'rpm',   name:'Drehzahl',        unit:'U/min', pid:'0C', f:(a,b)=>(a*256+b)/4, min:0, max:6500, gmax:7000, ldiv:1000, gunit:'x1000 U/min', normal:[1200,3000], warnHi:5500, critHi:6200, dec:0, fast:true, gauge:true},
   {id:'prndl', name:'Wählhebel (P/R/N/D)', short:'Wählhebel', unit:'', ford22:'1E18', fmt:'prndl', min:0, max:1, dec:0, fast:true, noGauge:true, badge:'Ford'},
   {id:'gearRaw', name:'Gang? (Ford 1E12, roh, unbestätigt)', short:'Gang? roh', unit:'', ford22:'1E12', min:0, max:6, dec:0, fast:true, noGauge:true, badge:'Test'},
+  {id:'limit', name:'Tempolimit (GPS/OSM)', short:'Limit', unit:'km/h', gps:true, fmt:'limit', min:0, max:130, dec:0, noGauge:true, badge:'GPS'},
   {id:'speed', name:'Geschwindigkeit', short:'Tempo', unit:'km/h',  pid:'0D', f:a=>a, min:0, max:200, gmax:220, major:20, mid:10, minor:5, mph:true, ring:true, ideal:SPEED_IDEAL, dec:0, fast:true, gauge:true},
 
   {g:'Temperaturen'},
@@ -397,7 +408,8 @@ const fmtPrndl = v => {
   if (!PRNDL[v] && !PRNDL_SEEN.has(v)){ PRNDL_SEEN.add(v); log(`Wählhebel: neuer Code ${v.toString(16).toUpperCase().padStart(2,'0')} → als M angezeigt`); }
   return prndlLetter(v);
 };
-const fmtVal = (s,v) => s.fmt==='time' ? fmtTime(v) : s.fmt==='prndl' ? fmtPrndl(v) : fmtNum(v, s.dec);
+const fmtLimit = v => v==null ? '–' : v===0 ? 'frei' : (state.limit.implicit?'≈':'')+v;
+const fmtVal = (s,v) => s.fmt==='time' ? fmtTime(v) : s.fmt==='prndl' ? fmtPrndl(v) : s.fmt==='limit' ? fmtLimit(v) : fmtNum(v, s.dec);
 const fmtTime = s => s==null ? '–' : `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 
 function render(){
@@ -429,6 +441,7 @@ function render(){
       b.style.background = COLORS[lv];
     }
     if (s.dtc) $('mm_'+s.id).textContent = st.info||'';
+    else if (s.gps) $('mm_'+s.id).textContent = GPS.road ? GPS.road+(GPS.src?' · '+GPS.src:'') : '';
     else if (st.min!=null && !s.fmt && s.id!=='cons')
       $('mm_'+s.id).textContent = `min ${fmtNum(st.min,s.dec)} · max ${fmtNum(st.max,s.dec)}`;
   }
@@ -709,8 +722,8 @@ async function readSensor(s){
 
 async function pollLoop(){
   let cycle=0;
-  const fast = SENSORS.filter(s=>s.id && s.fast);
-  const slow = SENSORS.filter(s=>s.id && !s.fast && !s.calc && !s.bcm && !s.mode06 && !s.dtc);
+  const fast = SENSORS.filter(s=>s.id && s.fast && !s.gps);
+  const slow = SENSORS.filter(s=>s.id && !s.fast && !s.calc && !s.bcm && !s.mode06 && !s.dtc && !s.gps);
   while (running){
     if (paused){ await sleep(200); continue; }
     busyRead=true;
@@ -873,6 +886,7 @@ function stopDemo(){
   clearInterval(demoTimer); demo=false; running=false; status('Nicht verbunden','');
   $('btnDemo').textContent='Demo';
   for (const st of Object.values(state)){ st.v=st.min=st.max=null; st.supported=true; }
+  state.limit.supported = GPS.on; applySpeedLimit(null);
   render();
 }
 $('btnDemo').onclick = () => demo ? stopDemo() : startDemo();
@@ -1125,6 +1139,131 @@ function loadCfg(){
 function saveCfg(){ try{ localStorage.setItem('explorerDashCfg', JSON.stringify(cfg)); }catch(e){} }
 let cfg = loadCfg(), editing=false;
 
+// ---------- GPS-Tempolimit (OpenStreetMap / Overpass) ----------------------
+// Holt alle Straßen im Umkreis (ein Abruf je ~700 m Fahrstrecke), ordnet die eigene Position lokal der
+// passenden Straße zu (Abstand + Fahrtrichtung) und liest deren Tempolimit. Kein Blitzer-Bezug.
+const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+const GPS = {on:false, watch:null, pos:null, heading:null, last:null, ways:[], center:null, loading:false, err:'', src:'', road:''};
+const toRad = d => d*Math.PI/180;
+function geoDist(a, b){ // Meter, für kurze Strecken ausreichend
+  const x = toRad(b.lon-a.lon)*Math.cos(toRad((a.lat+b.lat)/2)), y = toRad(b.lat-a.lat);
+  return Math.sqrt(x*x+y*y)*6371000;
+}
+function bearing(a, b){
+  const y=Math.sin(toRad(b.lon-a.lon))*Math.cos(toRad(b.lat)),
+        x=Math.cos(toRad(a.lat))*Math.sin(toRad(b.lat))-Math.sin(toRad(a.lat))*Math.cos(toRad(b.lat))*Math.cos(toRad(b.lon-a.lon));
+  return (Math.atan2(y,x)*180/Math.PI+360)%360;
+}
+// Tempolimit aus OSM-Tags. Rückgabe {v: Zahl | 0 (= kein Limit) | null (unbekannt), implicit: bool}
+function parseLimit(t, forward){
+  const pick = (forward===true && t['maxspeed:forward']) || (forward===false && t['maxspeed:backward']) || t.maxspeed;
+  const conv = s => {
+    if (!s) return null; s=String(s).trim();
+    if (s==='none' || s==='DE:motorway' || s==='signals' && false) return {v:0};
+    const m = s.match(/^(\d+)\s*(mph)?$/); if (m) return {v: m[2] ? Math.round(m[1]*1.609) : +m[1]};
+    const z = s.match(/zone:?(\d+)/i); if (z) return {v:+z[1]};
+    if (/DE:urban/.test(s)) return {v:50, implicit:true};
+    if (/DE:rural/.test(s)) return {v:100, implicit:true};
+    if (/DE:living_street|walk/.test(s)) return {v:7, implicit:true};
+    return null;
+  };
+  let r = conv(pick); if (r) return r;
+  r = conv(t['zone:maxspeed'] || t['source:maxspeed'] || t['maxspeed:type'] || t['zone:traffic']); if (r) return {...r, implicit:true};
+  const h = t.highway;
+  if (h==='motorway' || h==='motorway_link') return {v:0, implicit:true};
+  if (h==='living_street') return {v:7, implicit:true};
+  return {v:null};
+}
+async function loadWays(p){
+  if (GPS.loading) return; GPS.loading=true;
+  const R = 1000;
+  const q = `[out:json][timeout:15];way(around:${R},${p.lat.toFixed(5)},${p.lon.toFixed(5)})[highway~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service)$"];out tags geom;`;
+  for (const url of OVERPASS){
+    try{
+      const r = await fetch(url, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      if (!r.ok) throw new Error('HTTP '+r.status);
+      const j = await r.json();
+      GPS.ways = (j.elements||[]).filter(e=>e.geometry && e.geometry.length>1).map(e=>({tags:e.tags||{}, g:e.geometry.map(n=>({lat:n.lat, lon:n.lon}))}));
+      GPS.center = p; GPS.err=''; log(`GPS: ${GPS.ways.length} Straßen im Umkreis geladen (${new URL(url).host})`);
+      break;
+    }catch(e){ GPS.err = 'Kartenabruf fehlgeschlagen'; log(`GPS: Abruf bei ${new URL(url).host} fehlgeschlagen – ${e.message}`); }
+  }
+  GPS.loading=false; matchRoad();
+}
+function matchRoad(){
+  const p=GPS.pos; if (!p || !GPS.ways.length) return;
+  let best=null;
+  for (const w of GPS.ways){
+    for (let i=0;i+1<w.g.length;i++){
+      const a=w.g[i], b=w.g[i+1];
+      // Abstand Punkt–Strecke in lokalen Metern
+      const kx=Math.cos(toRad(p.lat))*111320, ky=110540;
+      const ax=(a.lon-p.lon)*kx, ay=(a.lat-p.lat)*ky, bx=(b.lon-p.lon)*kx, by=(b.lat-p.lat)*ky;
+      const dx=bx-ax, dy=by-ay, L=dx*dx+dy*dy, t=L? Math.max(0,Math.min(1,-(ax*dx+ay*dy)/L)) : 0;
+      const d=Math.hypot(ax+t*dx, ay+t*dy);
+      if (d>35) continue;
+      let score=d, forward=null;
+      if (GPS.heading!=null){
+        const br=bearing(a,b); let diff=Math.abs(((GPS.heading-br)+540)%360-180);   // 0..180
+        forward = diff<90; const ad=Math.min(diff, 180-diff);
+        score += ad>40 ? 40 : ad*0.3;
+      }
+      if (!best || score<best.score) best={score, w, forward};
+    }
+  }
+  const st=state.limit;
+  if (!best){ GPS.road=''; GPS.src=''; setLimit(null); return; }
+  const r=parseLimit(best.w.tags, best.forward);
+  GPS.road = best.w.tags.ref || best.w.tags.name || '';
+  GPS.src = r.v==null ? '' : r.implicit ? 'implizit' : 'Schild (OSM)';
+  setLimit(r.v, r.implicit);
+}
+function setLimit(v, implicit=false){
+  const st=state.limit;
+  st.v = v; st.implicit = !!implicit;
+  applySpeedLimit(v);
+  gpsStatus();
+  if (!running) render();
+}
+// Tacho-Farben an das aktuelle Limit koppeln: grün im Toleranzband, orange darüber, rot ab Limit +21 km/h.
+function applySpeedLimit(L){
+  const s=S.speed;
+  if (L>0){
+    const band = SPEED_IDEAL_FOR(L);
+    s.ideal=[band]; s.warnHi=band[1]+1; s.critHi=L+21;
+  } else { s.ideal=SPEED_IDEAL; delete s.warnHi; delete s.critHi; }
+}
+function SPEED_IDEAL_FOR(L){ let hi=L; while ((hi+1) - speedTol(hi+1) <= L) hi++; return [L - speedTol(L), hi]; }
+function onGps(pos){
+  const c=pos.coords, p={lat:c.latitude, lon:c.longitude};
+  if (c.heading!=null && !isNaN(c.heading) && (c.speed||0)>1.5) GPS.heading=c.heading;
+  else if (GPS.last && geoDist(GPS.last,p)>15) GPS.heading=bearing(GPS.last,p);
+  if (!GPS.last || geoDist(GPS.last,p)>15) GPS.last=p;
+  GPS.pos=p; GPS.acc=c.accuracy; state.limit.supported=true;
+  if (!GPS.center || geoDist(GPS.center,p)>700) loadWays(p); else matchRoad();
+  gpsStatus();
+}
+function gpsStatus(){
+  const el=$('gpsStatus'); if (!el) return;
+  const st=state.limit;
+  el.textContent = !GPS.on ? 'Aus' : GPS.err ? GPS.err : !GPS.pos ? 'Warte auf GPS …'
+    : `Genauigkeit ±${Math.round(GPS.acc)} m · ${GPS.road||'keine Straße erkannt'} · Limit: ${st.v==null?'unbekannt':st.v===0?'keins':st.v+' km/h'}${GPS.src?' ('+GPS.src+')':''}`;
+  $('btnGps').textContent = GPS.on ? 'GPS-Tempolimit aus' : 'GPS-Tempolimit an';
+}
+function startGps(){
+  if (!navigator.geolocation){ GPS.err='Kein GPS verfügbar'; gpsStatus(); return; }
+  GPS.on=true; try{ localStorage.setItem('explorerDashGps','1'); }catch(e){}
+  GPS.watch = navigator.geolocation.watchPosition(onGps, e=>{ log('GPS-Fehler '+e.code+': '+e.message); if (e.code===1){ GPS.err='Standortfreigabe verweigert'; gpsStatus(); } }, {enableHighAccuracy:true, maximumAge:1000, timeout:20000});
+  gpsStatus();
+}
+function stopGps(){
+  GPS.on=false; try{ localStorage.removeItem('explorerDashGps'); }catch(e){}
+  if (GPS.watch!=null) navigator.geolocation.clearWatch(GPS.watch); GPS.watch=null;
+  state.limit.supported=false; setLimit(null); gpsStatus();
+}
+$('btnGps').onclick = () => GPS.on ? stopGps() : startGps();
+try{ if (localStorage.getItem('explorerDashGps')==='1') startGps(); else { state.limit.supported=false; gpsStatus(); } }catch(e){}
+
 // ---------- Cockpit-Ansicht (eigenes Dashboard) ----------------------------
 // Links Tempo, rechts Drehzahl, Mitte: Systemstatus, Reifen, wichtigste Werte.
 const CK_EXCL = new Set(['load','cons','rpm','speed','throttle','maf','map','timing','runtime','kmClear','warmups','prndl','gearRaw','faults']);
@@ -1150,6 +1289,9 @@ function ckGauge(key, max, step, red, unit, warn){
     <path id="ckarc_${key}" d="${arcPath(C,C,R,ckRad(135),ckRad(405))}" pathLength="1000" stroke="url(#ckgr_${key})" stroke-width="14" fill="none" stroke-linecap="round" stroke-dasharray="0 1000" class="ck-prog"/>
     <circle id="cktip_${key}" r="7" fill="#e9fbff" class="ck-tip" cx="-50" cy="-50"/>
     ${ticks}${labels}
+    ${key==='speed' ? `<g id="cklim" style="display:none" transform="translate(0,-4)"><circle cx="150" cy="102" r="20" fill="#fff" stroke="#e30613" stroke-width="5" id="cklimc"/>
+      <g id="cklimfree" style="display:none" stroke="#555" stroke-width="1.6"><path d="M137 115l26-26M141 119l26-26M133 111l26-26"/></g>
+      <text id="cklimv" x="150" y="109" text-anchor="middle" style="font:800 20px system-ui,sans-serif" fill="#111"></text></g>` : ''}
     <text x="150" y="172" class="ck-big" id="ckval_${key}">–</text>
     <text x="150" y="198" class="ck-unit">${unit}</text>
     <g id="cksub_${key}"></g>
@@ -1215,6 +1357,18 @@ function renderCockpit(){
   $('ckload').style.fill = llv ? COLORS[llv] : '';
   $('ckloadbar').setAttribute('width', ld==null?0:(Math.max(0,Math.min(100,ld))*1.1).toFixed(1));
   $('ckloadbar').setAttribute('fill', COLORS[llv]||COLORS['']);
+  // Tempolimit-Schild (GPS/OSM)
+  const lim=state.limit, lg=$('cklim');
+  lg.style.display = lim.supported && lim.v!=null ? '' : 'none';
+  if (lim.v!=null){
+    const free = lim.v===0;
+    $('cklimfree').style.display = free ? '' : 'none';
+    $('cklimc').setAttribute('stroke', free ? '#888' : '#e30613');
+    $('cklimc').setAttribute('stroke-width', free ? 2 : 5);
+    $('cklimc').setAttribute('stroke-dasharray', lim.implicit && !free ? '6 4' : '');
+    $('cklimv').textContent = free ? '' : lim.v;
+    $('cklimv').style.fontSize = lim.v>=100 ? '16px' : '20px';
+  }
   // Wählhebel + Gang
   const letter = state.prndl.v==null ? null : fmtPrndl(state.prndl.v);
   for (const l of ['P','R','N','D','M']) $('ckp_'+l).setAttribute('class', l===letter?'on':'');

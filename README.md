@@ -77,3 +77,9 @@ Danach werden die Bereiche auf die Treffer eingegrenzt, damit Vergleichsscans (F
 Grün, wenn die Geschwindigkeit innerhalb der Messtoleranz um ein deutsches Tempolimit liegt
 (`SPEED_LIMITS` = 30, 50, 70, 80, 100, 120). Toleranz: bis 100 km/h 3 km/h, darüber 3 % (aufgerundet).
 Ergibt: 27–33, 47–53, 67–73, 77–83, 97–104, 116–124 km/h. Gilt für Rundinstrument und Cockpit.
+
+## GPS-Tempolimit
+Hauptseite → „GPS-Tempolimit an“ (Standortfreigabe nötig). Lädt Straßen im Umkreis von 1 km über Overpass (OpenStreetMap),
+neu nach ~700 m, und ordnet die Position per Abstand + Fahrtrichtung der Straße zu. Limit aus `maxspeed` (auch :forward/:backward,
+Zonen, DE:urban = 50, DE:rural = 100, Autobahn ohne Limit = „frei“, verkehrsberuhigt ≈ 7). Mit bekanntem Limit färbt sich der Tacho:
+grün im Toleranzband, orange darüber, rot ab Limit + 21 km/h. Cockpit zeigt ein Verkehrsschild im Tacho (gestrichelt = abgeleitet).
