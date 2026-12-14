@@ -555,12 +555,12 @@ async function readBcm(){
 // die aktuell oder in diesem Fahrzyklus auftreten bzw. vorläufig sind – reine Alt-Einträge nur im Log.
 // Einmal gesehene Fehler bleiben bis zum Trennen stehen (auch wenn ein vorläufiger Fehler wieder verschwindet).
 const UDS_MODS = [['ABS','760'],['Airbag','737'],['Lenkung','730'],['BCM','726'],['Einparkhilfe','736']];
-let faultMods=[], milSeen=false; const faultSeen=new Map();
+let faultMods=[], milSeen=false, faultProbe=[], faultRep={}, faultTime=''; const faultSeen=new Map();
 const SEV = {'':0, warn:1, crit:2};
 const dtcName = (a,b) => 'PCBU'[a>>6] + ((a>>4)&3) + (a&15).toString(16).toUpperCase() + b.toString(16).toUpperCase().padStart(2,'0');
 function noteFault(key, sev){ if (!faultSeen.has(key) || SEV[sev]>SEV[faultSeen.get(key)]) faultSeen.set(key, sev); }
 async function readFaults(probe=false){
-  if (probe){ faultSeen.clear(); faultMods=[]; milSeen=false; }
+  if (probe){ faultSeen.clear(); faultMods=[]; milSeen=false; faultProbe=[]; faultRep={}; }
   const st=state.faults;
   // PCM (Header steht auf 7E0)
   const s01 = bytesAfter(await elm.send('0101'), '4101');
@@ -577,7 +577,7 @@ async function readFaults(probe=false){
     await elm.send('ATSH'+h);
     const r = await elm.send('1902FF', probe?1500:2500);
     const b = bytesAfter(r, '5902');
-    if (!b){ if (probe) log(`Fehlerspeicher ${name} (${h}): ${/7F19/.test(r.replace(/\s/g,''))?'Dienst nicht unterstützt':'keine Antwort'}`); continue; }
+    if (!b){ if (probe){ const t=/7F19/.test(r.replace(/\s/g,''))?'Dienst nicht unterstützt':'keine Antwort'; faultProbe.push(`${name} (${h}): ${t}`); log(`Fehlerspeicher ${name} (${h}): ${t}`); } continue; }
     if (probe) faultMods.push([name,h]);
     const act=[], old=[];
     for (let i=1;i+3<b.length;i+=4){
@@ -586,9 +586,11 @@ async function readFaults(probe=false){
       else if (sta & 0x07) { noteFault(name+' '+code,'warn'); act.push(code); }   // aktuell / dieser Zyklus / vorläufig
       else if (sta & 0x08) { old.push(code); hist++; }                           // nur gespeichert (Altlast)
     }
+    faultRep[name] = {h, act, old};
     if (probe || act.length) log(`Fehlerspeicher ${name}: ${act.length} aktiv${act.length?' ('+act.join(', ')+')':''}, ${old.length} alt${old.length?' ('+old.join(', ')+')':''}`);
   }
   await elm.send('ATSH7E0');
+  faultTime = new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
   let sev=milSeen?'crit':''; for (const v of faultSeen.values()) if (SEV[v]>SEV[sev]) sev=v;
   st.sev=sev; st.v=faultSeen.size;
   const pcmN=[...faultSeen.keys()].filter(k=>k.startsWith('PCM')).length;
@@ -707,7 +709,14 @@ $('btnDtc').onclick = async () => {
   let html='';
   (stored||[]).forEach(c=>html+=row(c,'gespeichert'));
   (pending||[]).forEach(c=>html+=row(c,'vorläufig (pending)'));
-  $('dtcList').innerHTML = html || '<span class="hint">Keine Fehlercodes im PCM gespeichert. ✔</span>';
+  if (!html) html='<span class="hint">Keine Fehlercodes im PCM gespeichert. ✔</span>';
+  // Weitere Steuergeräte: Ergebnis der letzten automatischen Abfrage (bleibt bis zum Trennen erhalten)
+  html += `<h3 style="margin:14px 0 6px;font-size:15px">Weitere Steuergeräte${faultTime?' (Stand '+faultTime+')':''}</h3>`;
+  for (const [name,r] of Object.entries(faultRep))
+    html += `<div class="dtc"><b>${name} (${r.h})</b><span>${r.act.length} aktiv${r.act.length?': '+r.act.join(', '):''} · ${r.old.length} alt${r.old.length?': '+r.old.join(', '):''}</span></div>`;
+  for (const t of faultProbe) html += `<div class="dtc"><span class="hint">${t}</span></div>`;
+  if (!Object.keys(faultRep).length && !faultProbe.length) html += '<span class="hint">Noch keine Abfrage – erst verbinden.</span>';
+  $('dtcList').innerHTML = html;
 };
 
 // ---------- CSV-Aufzeichnung -------------------------------------------
