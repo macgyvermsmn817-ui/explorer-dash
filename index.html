@@ -259,6 +259,7 @@ const SENSORS = [
   {g:'Abgas & Diagnose'},
   {id:'cat1',    name:'Kat-Temperatur Bank 1', short:'Kat B1', unit:'°C', pid:'3C', f:(a,b)=>(a*256+b)/10-40, min:0, max:1000, warnHi:850, critHi:950, dec:0},
   {id:'cat2',    name:'Kat-Temperatur Bank 2', short:'Kat B2', unit:'°C', pid:'3D', f:(a,b)=>(a*256+b)/10-40, min:0, max:1000, warnHi:850, critHi:950, dec:0},
+  {id:'faults',  name:'Fehlercodes (alle Steuergeräte)', short:'Fehler', unit:'', dtc:true, fmt:'count', min:0, max:5, dec:0, noGauge:true},
   {id:'misfire', name:'Zündaussetzer (aktueller Zyklus)', short:'Aussetzer', unit:'', mode06:true, min:0, max:50, warnHi:1, critHi:10, dec:0},
   {id:'kmClear', name:'km seit Fehlerspeicher gelöscht', short:'km seit Löschen', unit:'km', pid:'31', f:(a,b)=>a*256+b, min:0, max:20000, dec:0, noGauge:true},
   {id:'warmups', name:'Warmlaufzyklen seit Löschen', short:'Warmläufe', unit:'', pid:'30', f:a=>a, min:0, max:255, dec:0, noGauge:true},
@@ -315,6 +316,7 @@ for (const s of SENSORS){
 }
 
 function level(s, v){
+  if (s.dtc) return v==null ? '' : (state.faults.sev||'');
   if (v==null) return '';
   if ((s.critHi!=null && v>=s.critHi) || (s.critLo!=null && v<=s.critLo)) return 'crit';
   if ((s.warnHi!=null && v>=s.warnHi) || (s.warnLo!=null && v<=s.warnLo)) return 'warn';
@@ -343,7 +345,7 @@ function render(){
     $('v_'+s.id).textContent = txt;
     const lv = level(s, v);
     tile.classList.toggle('warn', lv==='warn'); tile.classList.toggle('crit', lv==='crit');
-    const frac = shown==null ? 0 : s.fmt==='prndl' ? (PRNDL[shown]?1:0) : Math.max(0, Math.min(1, (shown - s.min)/(max - s.min)));
+    const frac = shown==null ? 0 : s.fmt==='prndl' ? (PRNDL[shown]?1:0) : s.dtc ? 1 : Math.max(0, Math.min(1, (shown - s.min)/(max - s.min)));
     if (s.gauge){
       const p = $('arc_'+s.id);
       p.setAttribute('d', frac>0.003 ? arcPath(75,70,58,A0,A0+(A1-A0)*frac) : '');
@@ -356,7 +358,8 @@ function render(){
       } else b.style.width = (frac*100)+'%';
       b.style.background = COLORS[lv];
     }
-    if (st.min!=null && !s.fmt && s.id!=='cons')
+    if (s.dtc) $('mm_'+s.id).textContent = st.info||'';
+    else if (st.min!=null && !s.fmt && s.id!=='cons')
       $('mm_'+s.id).textContent = `min ${fmtNum(st.min,s.dec)} · max ${fmtNum(st.max,s.dec)}`;
   }
   if (!$('drive').hidden) renderDrive();
@@ -528,6 +531,9 @@ async function initElm(){
     await elm.send('ATSH7E0');
     log('BCM-Werte: '+SENSORS.filter(s=>s.bcm && state[s.id].supported).map(s=>s.short).join(', '));
   }
+  // Fehlercodes: welche weiteren Steuergeräte antworten auf UDS 19 02?
+  state.faults.supported = isCan;
+  if (isCan) await readFaults(true);
   // Zündaussetzer (Mode 06)
   state.misfire.supported = isCan && await readMisfire(true);
 }
@@ -542,6 +548,52 @@ async function readBcm(){
     setVal(s.id, v);
   }
   await elm.send('ATSH7E0');
+}
+// ---------- Fehlercode-Überwachung ----------
+// PCM: Mode 01 PID 01 (MIL), Mode 03 (bestätigt) und 07 (vorläufig).
+// Weitere Steuergeräte am HS-CAN per UDS 19 02 (Fehler nach Statusmaske). Gezählt werden dort nur Fehler,
+// die aktuell oder in diesem Fahrzyklus auftreten bzw. vorläufig sind – reine Alt-Einträge nur im Log.
+// Einmal gesehene Fehler bleiben bis zum Trennen stehen (auch wenn ein vorläufiger Fehler wieder verschwindet).
+const UDS_MODS = [['ABS','760'],['Airbag','737'],['Lenkung','730'],['BCM','726'],['Einparkhilfe','736']];
+let faultMods=[], milSeen=false; const faultSeen=new Map();
+const SEV = {'':0, warn:1, crit:2};
+const dtcName = (a,b) => 'PCBU'[a>>6] + ((a>>4)&3) + (a&15).toString(16).toUpperCase() + b.toString(16).toUpperCase().padStart(2,'0');
+function noteFault(key, sev){ if (!faultSeen.has(key) || SEV[sev]>SEV[faultSeen.get(key)]) faultSeen.set(key, sev); }
+async function readFaults(probe=false){
+  if (probe){ faultSeen.clear(); faultMods=[]; milSeen=false; }
+  const st=state.faults;
+  // PCM (Header steht auf 7E0)
+  const s01 = bytesAfter(await elm.send('0101'), '4101');
+  const mil = !!(s01 && (s01[0]&0x80));
+  const stored = decodeDtcs(await elm.send('03',4000),'43') || [];
+  const pending = decodeDtcs(await elm.send('07',4000),'47') || [];
+  stored.forEach(c=>noteFault('PCM '+c,'crit'));
+  pending.forEach(c=>noteFault('PCM '+c,'warn'));
+  if (mil) milSeen=true;
+  // weitere Steuergeräte
+  const list = probe ? UDS_MODS : faultMods;
+  let hist=0;
+  for (const [name,h] of list){
+    await elm.send('ATSH'+h);
+    const r = await elm.send('1902FF', probe?1500:2500);
+    const b = bytesAfter(r, '5902');
+    if (!b){ if (probe) log(`Fehlerspeicher ${name} (${h}): ${/7F19/.test(r.replace(/\s/g,''))?'Dienst nicht unterstützt':'keine Antwort'}`); continue; }
+    if (probe) faultMods.push([name,h]);
+    const act=[], old=[];
+    for (let i=1;i+3<b.length;i+=4){
+      const code=dtcName(b[i],b[i+1])+'-'+b[i+2].toString(16).toUpperCase().padStart(2,'0'), sta=b[i+3];
+      if (sta & 0x80) { noteFault(name+' '+code,'crit'); act.push(code); }        // Warnlampe angefordert
+      else if (sta & 0x07) { noteFault(name+' '+code,'warn'); act.push(code); }   // aktuell / dieser Zyklus / vorläufig
+      else if (sta & 0x08) { old.push(code); hist++; }                           // nur gespeichert (Altlast)
+    }
+    if (probe || act.length) log(`Fehlerspeicher ${name}: ${act.length} aktiv${act.length?' ('+act.join(', ')+')':''}, ${old.length} alt${old.length?' ('+old.join(', ')+')':''}`);
+  }
+  await elm.send('ATSH7E0');
+  let sev=milSeen?'crit':''; for (const v of faultSeen.values()) if (SEV[v]>SEV[sev]) sev=v;
+  st.sev=sev; st.v=faultSeen.size;
+  const pcmN=[...faultSeen.keys()].filter(k=>k.startsWith('PCM')).length;
+  st.info = (milSeen?'Motorleuchte AN · ':'') + `Motor ${pcmN} · andere ${faultSeen.size-pcmN}` + (hist?` · ${hist} alt`:'');
+  log(`Fehlercodes: ${faultSeen.size?[...faultSeen.keys()].join(', '):'keine'} · MIL ${mil?'an':'aus'} · Steuergeräte: PCM${faultMods.map(m=>', '+m[0]).join('')}`);
 }
 // Mode 06: Datensätze à 9 Byte [MID TID UAS Wert(2) Min(2) Max(2)], TID 0C = Aussetzer im aktuellen Fahrzyklus
 async function readMisfire(probe=false){
@@ -586,7 +638,7 @@ async function readSensor(s){
 async function pollLoop(){
   let cycle=0;
   const fast = SENSORS.filter(s=>s.id && s.fast);
-  const slow = SENSORS.filter(s=>s.id && !s.fast && !s.calc && !s.bcm && !s.mode06);
+  const slow = SENSORS.filter(s=>s.id && !s.fast && !s.calc && !s.bcm && !s.mode06 && !s.dtc);
   while (running){
     if (paused){ await sleep(200); continue; }
     busyRead=true;
@@ -594,6 +646,7 @@ async function pollLoop(){
     if (cycle%5===0) for (const s of slow){ if (!running||paused) break; await readSensor(s); }
     if (cycle%10===0 && running && !paused) await readBcm();
     if (cycle%30===0 && running && !paused) await readMisfire();
+    if (cycle%30===15 && running && !paused) await readFaults();
     busyRead=false;
     computeConsumption(); render(); recordRow();
     cycle++; await sleep(30);
@@ -731,7 +784,7 @@ function startDemo(){
     setVal('vbat', 14.1+0.15*Math.sin(t)); setVal('vecu', 14.0+0.15*Math.sin(t));
     setVal('timing', 12+10*Math.sin(t/3)); setVal('fuel', 62-t*0.02); setVal('runtime', t*4);
     setVal('tireFL',2.38); setVal('tireFR',2.41); setVal('tireRR',2.12); setVal('tireRL',2.40); setVal('batSoc',78); setVal('batTemp',12);
-    setVal('cat1', Math.min(620, 80+t*6)); setVal('cat2', Math.min(600, 75+t*6)); setVal('misfire',0); setVal('kmClear',4312); setVal('warmups',88);
+    setVal('cat1', Math.min(620, 80+t*6)); setVal('cat2', Math.min(600, 75+t*6)); setVal('misfire',0); state.faults.v=0; state.faults.sev=''; state.faults.info='Motor 0 · andere 0'; setVal('kmClear',4312); setVal('warmups',88);
     setVal('stft1', 4*Math.sin(t*2)); setVal('stft2', 3*Math.cos(t*2)); setVal('ltft1', 3.1); setVal('ltft2', 2.3);
     computeConsumption(); render(); recordRow();
   },250);
@@ -1019,7 +1072,7 @@ function renderDrive(){
     if (id==='cons' && !(state.speed.v>3)){ v=st.lh; unit='L/h'; hi=6; }   // im Stand L/h
     $('bv_'+i).textContent = !st.supported ? 'n/v' : fmtVal(s, v);
     $('bu_'+i).textContent = unit;
-    const frac = v==null ? 0 : s.fmt==='prndl' ? (PRNDL[v]?1:0) : Math.max(0, Math.min(1, (v-lo)/(hi-lo)));
+    const frac = v==null ? 0 : s.fmt==='prndl' ? (PRNDL[v]?1:0) : s.dtc ? 1 : Math.max(0, Math.min(1, (v-lo)/(hi-lo)));
     const fill=$('bf_'+i), lv=level(s, st.v);
     if (s.center && v!=null){ const c=(0-lo)/(hi-lo); fill.style.left=(Math.min(frac,c)*100)+'%'; fill.style.width=(Math.max(Math.abs(frac-c),.01)*100)+'%'; }
     else { fill.style.left='0'; fill.style.width=(frac*100)+'%'; }
@@ -1064,6 +1117,7 @@ function bezelColor(s, v){
 const BAR_ICONS = {
   prndl: '<circle cx="12" cy="5.5" r="3.2"/><path d="M12 8.7V17"/><rect x="5" y="17" width="14" height="5" rx="1.5"/>',
   gearRaw: GEAR,
+  faults: '<path d="M12 2.8L22 20.5H2z"/><path d="M12 9v6" stroke-width="2.2"/><circle cx="12" cy="17.6" r="1.1" fill="#f2f5f8"/>',
   shift: '<circle cx="12" cy="5.5" r="3.2"/><path d="M12 8.7V17"/><rect x="5" y="17" width="14" height="5" rx="1.5"/>',
   speed: '<path d="M4.5 16.5a8.5 8.5 0 1 1 15 0"/><path d="M12 15l5.5-3.2"/><circle cx="12" cy="15" r="1.3" fill="#f2f5f8"/><path d="M7.5 9.6l.9.9M12 6.8v1.3M16.5 9.6l-.9.9"/><path d="M2 20h6M10 20h4M16 20h6"/>',
   rpm: '<path d="M3 17.5a9 9 0 1 1 18 0"/><path d="M12 17.5l4.5-5.5"/><path d="M5.6 12.6l1.3.7M12 8.5v1.5M18.4 12.6l-1.3.7M8.2 9.8l.8 1.1M15.8 9.8l-.8 1.1"/><circle cx="12" cy="17.5" r="1.2" fill="#f2f5f8"/>' };

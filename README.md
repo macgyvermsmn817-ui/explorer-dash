@@ -55,3 +55,10 @@ um bei einer Fahrt in M die Gang-Codes zu bestätigen.
 Im Bearbeiten-Modus stehen ganz oben in der Auswahl (⧉):
 - **Wählhebel + Gang**: Buchstabe P/R/N/D, daneben ein eigenes Feld mit dem Gang 1–6 (nur in D oder M). Der Gang aus `22 1E12` ist noch unbestätigt und trägt deshalb ein „?“ (`GEAR_CONFIRMED` in `index.html`).
 - **Reifendruck vorne / hinten**: links und rechts in einem Balken, jede Seite mit eigener Warnfarbe. Immer nebeneinander (links | rechts), die Schrift passt sich der Feldbreite an.
+
+## Fehlercode-Überwachung („Fehler“)
+Etwa alle 30 Messzyklen: PCM per Mode 01/01 (Motorleuchte), 03 (gespeichert) und 07 (vorläufig);
+weitere Steuergeräte (ABS 760, Airbag 737, Lenkung 730, BCM 726, Einparkhilfe 736) per UDS `19 02 FF`, sofern sie beim Verbinden antworten.
+Farbe: grün = keine Fehler; orange = vorläufiger Motorfehler oder aktiver Fehler in einem anderen Steuergerät;
+rot (blinkend) = Motorleuchte an, gespeicherter Motorfehler oder Steuergerät fordert Warnlampe an.
+Reine Alt-Einträge anderer Steuergeräte zählen nicht, stehen aber im Log. Einmal gesehene Fehler bleiben bis zum Trennen stehen.
