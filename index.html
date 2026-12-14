@@ -77,7 +77,7 @@
   .ck-tip{filter:drop-shadow(0 0 6px #7fe9ff);transition:cx .25s linear,cy .25s linear}
   .ck-prndl{font:700 24px system-ui,sans-serif;text-anchor:middle;fill:#33475a}
   .ck-prndl .on{fill:#00e0ff} .ck-gear{fill:#f2f8ff;font-size:30px}
-  .ck-sub{font:600 14px system-ui,sans-serif;fill:#5f7f9c;text-anchor:middle;letter-spacing:1px} .ck-subv{fill:#dbe8f5;font-size:20px}
+  .ck-sub{font:600 14px system-ui,sans-serif;fill:#5f7f9c;text-anchor:middle;letter-spacing:1px} .ck-subv{fill:#eef6ff;font-size:27px;font-weight:700;font-variant-numeric:tabular-nums} .ck-subu{font-size:12px}
   .ck-c{min-width:0;height:100%;display:flex;flex-direction:column;gap:6px;justify-content:space-between;padding:2px 0}
   .ck-top{display:flex;align-items:center;gap:8px;font:600 15px system-ui,sans-serif;color:#9fb4c8;font-variant-numeric:tabular-nums}
   .ck-top #ckAmb{min-width:52px;text-align:right} .ck-top #ckAmb.ice{color:#6cb6ff}
@@ -1165,7 +1165,8 @@ function buildCockpit(d){
   </div>`;
   // Unterzeilen in den Rundinstrumenten
   $('cksub_speed').innerHTML = `<text x="150" y="274" class="ck-prndl">${['P','R','N','D','M'].map(l=>`<tspan id="ckp_${l}" dx="${l==='P'?0:8}">${l}</tspan>`).join('')}<tspan id="ckgear" dx="12" class="ck-gear"></tspan></text>`;
-  $('cksub_rpm').innerHTML = `<text x="150" y="272" class="ck-sub"><tspan>LAST </tspan><tspan id="ckload" class="ck-subv">–</tspan><tspan> %</tspan></text>`;
+  $('cksub_rpm').innerHTML = `<text x="150" y="260" class="ck-sub"><tspan>LAST </tspan><tspan id="ckload" class="ck-subv">–</tspan><tspan class="ck-subu"> %</tspan></text>
+    <rect x="95" y="269" width="110" height="5" rx="2.5" fill="#172331"/><rect id="ckloadbar" x="95" y="269" width="0" height="5" rx="2.5" fill="var(--ok)"/>`;
 }
 function ckArc(key, frac){
   frac = Math.max(0, Math.min(1, frac||0));
@@ -1188,7 +1189,11 @@ function renderCockpit(){
   const sp=state.speed, rp=state.rpm;
   ckArc('speed', sp.v==null?0:sp.v/220); $('ckval_speed').textContent = sp.v==null?'–':Math.round(sp.v);
   ckArc('rpm', rp.v==null?0:rp.v/7000); $('ckval_rpm').textContent = rp.v==null?'–':fmtNum(rp.v/1000,1);
-  $('ckload').textContent = state.load.v==null?'–':Math.round(state.load.v);
+  const ld=state.load.v, llv=level(S.load, ld);
+  $('ckload').textContent = ld==null?'–':Math.round(ld);
+  $('ckload').style.fill = llv ? COLORS[llv] : '';
+  $('ckloadbar').setAttribute('width', ld==null?0:(Math.max(0,Math.min(100,ld))*1.1).toFixed(1));
+  $('ckloadbar').setAttribute('fill', COLORS[llv]||COLORS['']);
   // Wählhebel + Gang
   const letter = state.prndl.v==null ? null : fmtPrndl(state.prndl.v);
   for (const l of ['P','R','N','D','M']) $('ckp_'+l).setAttribute('class', l===letter?'on':'');
