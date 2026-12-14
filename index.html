@@ -65,6 +65,59 @@
     .panel{margin:0 max(10px,env(safe-area-inset-left)) 10px}
   }
 
+  /* ---------- Cockpit-Ansicht ---------- */
+  #drive.ckmode{background:radial-gradient(ellipse at 50% 120%,#0b2233 0%,#03070b 60%,#000 100%)}
+  .ck{flex:1;min-height:0;display:grid;grid-template-columns:1fr 1.08fr 1fr;gap:6px;align-items:center}
+  .ck-side{min-width:0;min-height:0;height:100%;display:flex;align-items:center;justify-content:center}
+  .ck-g{width:100%;height:100%;max-height:100%}
+  .ck-lab{font:600 13px system-ui,sans-serif;fill:#8fa3b8;text-anchor:middle}
+  .ck-big{font:700 66px system-ui,sans-serif;fill:#f2f8ff;text-anchor:middle;font-variant-numeric:tabular-nums;letter-spacing:-1px}
+  .ck-unit{font:600 12px system-ui,sans-serif;fill:#5f7f9c;text-anchor:middle;letter-spacing:2px}
+  .ck-prog{filter:drop-shadow(0 0 5px rgba(0,210,255,.55));transition:stroke-dasharray .25s linear}
+  .ck-prog.red{stroke:#ff4d4d;filter:drop-shadow(0 0 6px rgba(255,60,60,.7))}
+  .ck-tip{filter:drop-shadow(0 0 6px #7fe9ff);transition:cx .25s linear,cy .25s linear}
+  .ck-prndl{font:700 24px system-ui,sans-serif;text-anchor:middle;fill:#33475a}
+  .ck-prndl .on{fill:#00e0ff} .ck-gear{fill:#f2f8ff;font-size:30px}
+  .ck-sub{font:600 14px system-ui,sans-serif;fill:#5f7f9c;text-anchor:middle;letter-spacing:1px} .ck-subv{fill:#dbe8f5;font-size:20px}
+  .ck-c{min-width:0;height:100%;display:flex;flex-direction:column;gap:6px;justify-content:space-between;padding:2px 0}
+  .ck-top{display:flex;align-items:center;gap:8px;font:600 15px system-ui,sans-serif;color:#9fb4c8;font-variant-numeric:tabular-nums}
+  .ck-top #ckAmb{min-width:52px;text-align:right} .ck-top #ckAmb.ice{color:#6cb6ff}
+  .ck-st{flex:1;display:flex;align-items:center;justify-content:center;gap:7px;padding:6px 10px;border-radius:20px;
+    font:700 12.5px system-ui,sans-serif;letter-spacing:.5px;white-space:nowrap;overflow:hidden;border:1px solid;transition:all .3s}
+  .ck-st span{overflow:hidden;text-overflow:ellipsis}
+  .ck-st i{flex:none;width:9px;height:9px;border-radius:50%;background:currentColor;box-shadow:0 0 8px currentColor}
+  .ck-st.ok{color:#2fe39a;border-color:rgba(47,227,154,.35);background:rgba(47,227,154,.08)}
+  .ck-st.cold{color:#6cb6ff;border-color:rgba(108,182,255,.35);background:rgba(108,182,255,.08)}
+  .ck-st.warn{color:#ffab2e;border-color:rgba(255,171,46,.5);background:rgba(255,149,0,.12)}
+  .ck-st.crit{color:#ff5d5d;border-color:rgba(255,93,93,.7);background:rgba(255,60,60,.18);animation:pulse 1s infinite}
+  .ck-st.idle{color:#6b7c8d;border-color:#26313f;background:transparent}
+  .ck-carrow{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;gap:10px}
+  .ck-carsvg{height:100%;max-height:150px;min-height:0;width:auto}
+  .ck-col{display:flex;flex-direction:column;justify-content:space-between;height:100%;max-height:150px;gap:6px}
+  .ck-tire{display:flex;align-items:baseline;gap:5px;padding:4px 9px;border-radius:9px;background:rgba(20,32,44,.7);border:1px solid #1d2c3b}
+  .ck-tire .l{font:700 10px system-ui,sans-serif;color:#5f7f9c;letter-spacing:1px}
+  .ck-tire b{font:700 22px system-ui,sans-serif;color:#e8f2fc;font-variant-numeric:tabular-nums}
+  .ck-tire.warn{border-color:var(--warn)} .ck-tire.warn b{color:#ffab2e}
+  .ck-tire.crit{border-color:var(--crit);animation:pulse 1s infinite} .ck-tire.crit b{color:#ff6b6b}
+  .ck-tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+  .ck-t{position:relative;padding:5px 9px 7px;border-radius:10px;background:linear-gradient(180deg,rgba(22,36,50,.85),rgba(10,18,26,.85));border:1px solid #1d2c3b;min-width:0}
+  .ck-t .l{display:block;font:700 10px system-ui,sans-serif;color:#5f7f9c;letter-spacing:1px;text-transform:uppercase;white-space:nowrap;overflow:hidden}
+  .ck-t b{display:flex;align-items:baseline;gap:3px;font:700 24px system-ui,sans-serif;color:#eef6ff;font-variant-numeric:tabular-nums;white-space:nowrap;line-height:1.15}
+  .ck-t small{font:600 11px system-ui,sans-serif;color:#6f88a0}
+  .ck-t i{display:block;height:4px;border-radius:2px;background:#172331;margin-top:3px;overflow:hidden}
+  .ck-t em{display:block;height:100%;width:0;border-radius:2px;background:linear-gradient(90deg,#00c8ff,#3d7bff);transition:width .3s}
+  .ck-t.cold em{background:#3b82f6} .ck-t.cold b{color:#8cc4ff}
+  .ck-t.warn{border-color:var(--warn)} .ck-t.warn em{background:var(--warn)} .ck-t.warn b{color:#ffab2e}
+  .ck-t.crit{border-color:var(--crit);animation:pulse 1s infinite} .ck-t.crit em{background:var(--crit)} .ck-t.crit b{color:#ff6b6b}
+  .ck-t.na{opacity:.4}
+  #ckt_faults:not(.warn):not(.crit):not(.na) em{background:#18c98a}
+  @media (orientation:portrait){
+    .ck{grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;align-items:start}
+    .ck-side{height:auto} .ck-c{grid-column:1/3;grid-row:2;height:100%}
+    .ck-c{order:3;justify-content:flex-start;gap:22px;padding-top:14px} .ck-side:last-child{grid-column:2;grid-row:1}
+    .ck-carrow{flex:none;height:190px} .ck-tiles{gap:10px} .ck-t{padding:9px 12px 11px} .ck-t b{font-size:30px}
+  }
+
   /* ---------- Fahrmodus mit Rundinstrumenten ---------- */
   #drive{position:fixed;inset:0;z-index:20;background:#000;display:flex;flex-direction:column;gap:4px;
     padding:6px max(8px,env(safe-area-inset-right)) 6px max(8px,env(safe-area-inset-left))}
@@ -1022,9 +1075,10 @@ function gaugeSVG(s, i){
   </svg>`;
 }
 
-const LAYOUTS = {'24':'2 groß + 4 klein', '2':'2 Instrumente', '3':'3 Instrumente', '4':'4 Instrumente', 'b16':'16 Balken'};
-const LAYOUT_N = {'24':6, '2':2, '3':3, '4':4, 'b16':16};
+const LAYOUTS = {'ck':'Cockpit', '24':'2 groß + 4 klein', '2':'2 Instrumente', '3':'3 Instrumente', '4':'4 Instrumente', 'b16':'16 Balken'};
+const LAYOUT_N = {'ck':0, '24':6, '2':2, '3':3, '4':4, 'b16':16};
 const DEFAULT_SLOTS = {
+  'ck':[],
   '24':['speed','rpm','coolant','tft','vbat','fuel'], '2':['speed','rpm'], '3':['rpm','coolant','tft'],
   '4':['speed','rpm','coolant','vbat'],
   'b16':['speed','rpm','coolant','tft', 'iat','ambient','vbat','batSoc', 'load','throttle','cons','fuel', 'shift','tireF','tireR','batTemp'] };
@@ -1043,9 +1097,137 @@ function loadCfg(){
 function saveCfg(){ try{ localStorage.setItem('explorerDashCfg', JSON.stringify(cfg)); }catch(e){} }
 let cfg = loadCfg(), editing=false;
 
+// ---------- Cockpit-Ansicht (eigenes Dashboard) ----------------------------
+// Links Tempo, rechts Drehzahl, Mitte: Systemstatus, Reifen, wichtigste Werte.
+const CK_EXCL = new Set(['load','cons','rpm','speed','throttle','maf','map','timing','runtime','kmClear','warmups','prndl','gearRaw','faults']);
+const CK_TILES = ['coolant','tft','vbat','fuel','cons','faults'];
+const ckRad = d => d*Math.PI/180;
+function ckGauge(key, max, step, red, unit){
+  const C=150, R=128, a=v=>135+270*v/max, P=(r,deg)=>[C+r*Math.cos(ckRad(deg)), C+r*Math.sin(ckRad(deg))];
+  let ticks='', labels='';
+  for (let v=0; v<=max+1e-6; v+=step/2){
+    const major = Math.abs(v/step - Math.round(v/step))<1e-6, [x0,y0]=P(major?111:115, a(v)), [x1,y1]=P(120, a(v));
+    ticks += `<line x1="${x0.toFixed(1)}" y1="${y0.toFixed(1)}" x2="${x1.toFixed(1)}" y2="${y1.toFixed(1)}" stroke="${red!=null&&v>=red?'#ff4d4d':major?'#8fa3b8':'#3d4d5e'}" stroke-width="${major?2.2:1.4}"/>`;
+    if (major){ const [lx,ly]=P(96, a(v)); labels += `<text x="${lx.toFixed(1)}" y="${(ly+4.5).toFixed(1)}" class="ck-lab"${red!=null&&v>=red?' fill="#ff6b6b"':''}>${v}</text>`; }
+  }
+  const redArc = red!=null ? `<path d="${arcPath(C,C,R,ckRad(a(red)),ckRad(a(max)))}" stroke="#ff3b3b" stroke-opacity=".28" stroke-width="14" fill="none"/>` : '';
+  return `<svg viewBox="0 0 300 300" class="ck-g">
+    <defs><linearGradient id="ckgr_${key}" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#00e0ff"/><stop offset="1" stop-color="#3d7bff"/></linearGradient></defs>
+    <circle cx="150" cy="150" r="146" fill="none" stroke="#0f1c27" stroke-width="2"/>
+    <circle cx="150" cy="150" r="141" fill="url(#ckbg)" stroke="none"/>
+    <path d="${arcPath(C,C,R,ckRad(135),ckRad(405))}" stroke="#141e29" stroke-width="14" fill="none" stroke-linecap="round"/>
+    ${redArc}
+    <path id="ckarc_${key}" d="${arcPath(C,C,R,ckRad(135),ckRad(405))}" pathLength="1000" stroke="url(#ckgr_${key})" stroke-width="14" fill="none" stroke-linecap="round" stroke-dasharray="0 1000" class="ck-prog"/>
+    <circle id="cktip_${key}" r="7" fill="#e9fbff" class="ck-tip" cx="-50" cy="-50"/>
+    ${ticks}${labels}
+    <text x="150" y="172" class="ck-big" id="ckval_${key}">–</text>
+    <text x="150" y="198" class="ck-unit">${unit}</text>
+    <g id="cksub_${key}"></g>
+  </svg>`;
+}
+function ckTile(id){
+  const s=S[id], lab={coolant:'Kühlmittel', tft:'Getriebeöl', vbat:'Batterie', fuel:'Tank', cons:'Verbrauch', faults:'Fehler'}[id];
+  return `<div class="ck-t" id="ckt_${id}"><span class="l">${lab}</span><b><span id="ckv_${id}">–</span><small id="cku_${id}">${s.unit}</small></b><i><em id="ckb_${id}"></em></i></div>`;
+}
+function ckTireBox(id, tag){ return `<div class="ck-tire" id="ckt_${id}"><span class="l">${tag}</span><b id="ckv_${id}">–</b></div>`; }
+function buildCockpit(d){
+  const car = `<svg viewBox="0 0 90 150" class="ck-carsvg">
+    <defs><linearGradient id="ckcar" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2b3a"/><stop offset="1" stop-color="#0f1822"/></linearGradient></defs>
+    <rect x="17" y="8" width="56" height="134" rx="20" fill="url(#ckcar)" stroke="#3a5268" stroke-width="1.5"/>
+    <path d="M24 44q21-10 42 0l-4 18q-17-6-34 0z" fill="#0a121a" stroke="#4d6a85" stroke-width="1"/>
+    <path d="M26 112q19 6 38 0l-3-14q-16 4-32 0z" fill="#0a121a" stroke="#4d6a85" stroke-width="1"/>
+    <rect x="25" y="64" width="40" height="32" rx="5" fill="none" stroke="#2a3c4e" stroke-width="1"/>
+    ${[[7,22,'tireFL'],[73,22,'tireFR'],[7,100,'tireRL'],[73,100,'tireRR']].map(([x,y,id])=>`<rect id="ckw_${id}" x="${x}" y="${y}" width="10" height="26" rx="3.5" fill="#2a3a4a"/>`).join('')}
+  </svg>`;
+  d.innerHTML = `<div class="ck">
+    <svg width="0" height="0" style="position:absolute"><defs><radialGradient id="ckbg"><stop offset=".55" stop-color="#0a1520"/><stop offset="1" stop-color="#050a10"/></radialGradient></defs></svg>
+    <div class="ck-side">${ckGauge('speed', 220, 20, null, 'km/h')}</div>
+    <div class="ck-c">
+      <div class="ck-top"><span id="ckClock">--:--</span><div id="ckStatus" class="ck-st"><i></i><span id="ckStatusT">–</span></div><span id="ckAmb">–</span></div>
+      <div class="ck-carrow">
+        <div class="ck-col">${ckTireBox('tireFL','VL')}${ckTireBox('tireRL','HL')}</div>
+        ${car}
+        <div class="ck-col">${ckTireBox('tireFR','VR')}${ckTireBox('tireRR','HR')}</div>
+      </div>
+      <div class="ck-tiles">${CK_TILES.map(ckTile).join('')}</div>
+    </div>
+    <div class="ck-side">${ckGauge('rpm', 7, 1, 6, 'x1000 U/min')}</div>
+  </div>`;
+  // Unterzeilen in den Rundinstrumenten
+  $('cksub_speed').innerHTML = `<text x="150" y="274" class="ck-prndl">${['P','R','N','D'].map(l=>`<tspan id="ckp_${l}" dx="${l==='P'?0:9}">${l}</tspan>`).join('')}<tspan id="ckgear" dx="12" class="ck-gear"></tspan></text>`;
+  $('cksub_rpm').innerHTML = `<text x="150" y="272" class="ck-sub"><tspan>LAST </tspan><tspan id="ckload" class="ck-subv">–</tspan><tspan> %</tspan></text>`;
+}
+function ckArc(key, frac){
+  frac = Math.max(0, Math.min(1, frac||0));
+  $('ckarc_'+key).setAttribute('stroke-dasharray', `${(frac*1000).toFixed(1)} 1000`);
+  const deg=135+270*frac, t=$('cktip_'+key);
+  t.setAttribute('cx', (150+128*Math.cos(ckRad(deg))).toFixed(1)); t.setAttribute('cy', (150+128*Math.sin(ckRad(deg))).toFixed(1));
+  t.style.opacity = frac>0.002 ? 1 : 0;
+}
+function ckColor(s, v){
+  const lv=level(s, v);
+  return lv ? lv : (s.cold!=null && v!=null && v<s.cold) ? 'cold' : '';
+}
+function renderCockpit(){
+  if (!$('ckarc_speed')) return;
+  const sp=state.speed, rp=state.rpm;
+  ckArc('speed', sp.v==null?0:sp.v/220); $('ckval_speed').textContent = sp.v==null?'–':Math.round(sp.v);
+  ckArc('rpm', rp.v==null?0:rp.v/7000); $('ckval_rpm').textContent = rp.v==null?'–':fmtNum(rp.v/1000,1);
+  $('ckarc_rpm').classList.toggle('red', rp.v!=null && rp.v>=6000);
+  $('ckload').textContent = state.load.v==null?'–':Math.round(state.load.v);
+  // Wählhebel + Gang
+  const letter = PRNDL[state.prndl.v];
+  for (const l of ['P','R','N','D']) $('ckp_'+l).setAttribute('class', l===letter?'on':'');
+  const gv=state.gearRaw.v, showGear = letter==='D' || (state.prndl.v!=null && !letter);
+  $('ckgear').textContent = showGear && gv>=1 && gv<=6 ? (letter?'':'M')+gv : (state.prndl.v!=null && !letter ? fmtPrndl(state.prndl.v) : '');
+  // Kacheln
+  for (const id of CK_TILES){
+    const s=S[id], st=state[id], el=$('ckt_'+id);
+    let v=st.v, unit=s.unit, hi=s.max, lo=s.min;
+    if (id==='cons'){ if (state.speed.v>3 && v!=null) unit='L/100'; else { unit='L/h'; v=st.lh; hi=6; lo=0; } }
+    if (id==='faults') unit='';
+    $('ckv_'+id).textContent = !st.supported ? 'n/v' : fmtVal(s, v);
+    $('cku_'+id).textContent = unit;
+    const c = ckColor(s, st.v);
+    el.className = 'ck-t '+c + (st.supported?'':' na');
+    $('ckb_'+id).style.width = (v==null ? 0 : s.dtc ? 100 : Math.max(0,Math.min(1,(v-lo)/(hi-lo)))*100)+'%';
+  }
+  // Reifen
+  for (const id of ['tireFL','tireFR','tireRL','tireRR']){
+    const s=S[id], st=state[id], c=ckColor(s, st.v);
+    $('ckv_'+id).textContent = !st.supported ? 'n/v' : fmtNum(st.v, 2);
+    $('ckt_'+id).className = 'ck-tire '+c;
+    $('ckw_'+id).setAttribute('fill', st.v==null ? '#2a3a4a' : c==='crit' ? '#ff4d4d' : c==='warn' ? '#ff9500' : '#18c98a');
+  }
+  // Uhr, Außentemperatur
+  const now=new Date(); $('ckClock').textContent = now.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+  const amb=state.ambient.v;
+  $('ckAmb').textContent = amb==null ? '' : (amb<=3?'❄ ':'')+fmtNum(amb,0)+' °C';
+  $('ckAmb').className = amb!=null && amb<=3 ? 'ice' : '';
+  // Gesamtstatus
+  const issues=[];
+  for (const s of SENSORS){
+    if (!s.id || CK_EXCL.has(s.id) || !state[s.id].supported || state[s.id].v==null) continue;
+    const lv=level(s, state[s.id].v); if (!lv) continue;
+    issues.push({lv, t:`${(s.short||s.name).toUpperCase()} ${fmtVal(s, state[s.id].v)}${s.unit?' '+s.unit:''}`});
+  }
+  if (state.faults.sev) issues.push({lv:state.faults.sev, t: state.faults.info?.startsWith('Motorleuchte') ? 'MOTORLEUCHTE AN' : `${state.faults.v} FEHLERCODE${state.faults.v===1?'':'S'}`});
+  issues.sort((a,b)=>SEV[b.lv]-SEV[a.lv]);
+  let cls='ok', txt='ALLE SYSTEME OK';
+  if (!running){ cls='idle'; txt='NICHT VERBUNDEN'; }
+  else if (issues.length){ cls=issues[0].lv; txt=issues[0].t + (issues.length>1?`  +${issues.length-1}`:''); }
+  else if (state.coolant.v!=null && state.coolant.v<S.coolant.cold){ cls='cold'; txt=`WARMLAUF ${fmtNum(state.coolant.v)} °C`; }
+  $('ckStatus').className='ck-st '+cls; $('ckStatusT').textContent=txt;
+}
+
 function buildDrive(){
   const d=$('drive'), slots=cfg.slots[cfg.layout], nb=cfg.bars.n, barPage = cfg.layout==='b16';
   d.className = editing?'edit':'';
+  if (cfg.layout==='ck'){
+    d.className = 'ckmode'; buildCockpit(d);
+    $('dLayout').textContent = editing ? '⊞ '+LAYOUTS[cfg.layout] : '⊞';
+    $('dBars').hidden = true; renderCockpit(); return;
+  }
   if (barPage){
     // Balkenseite: 4×4 Balken, keine Rundinstrumente, keine untere Balkenleiste
     d.innerHTML = `<div id="dg" class="lb16">${slots.map((id,i)=>barHTML(S[id], 100+i)).join('')}</div>`;
@@ -1064,6 +1246,7 @@ function buildDrive(){
   renderDrive();
 }
 function renderDrive(){
+  if (cfg.layout==='ck'){ renderCockpit(); return; }
   const barPage = cfg.layout==='b16';
   if (!barPage) cfg.slots[cfg.layout].forEach((id,i)=>{
     const s=S[id], st=state[id], v=st.v, n=$('gn_'+i); if (!n) return;

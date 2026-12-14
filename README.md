@@ -62,3 +62,8 @@ weitere Steuergeräte (ABS 760, Airbag 737, Lenkung 730, BCM 726, Einparkhilfe 7
 Farbe: grün = keine Fehler; orange = vorläufiger Motorfehler oder aktiver Fehler in einem anderen Steuergerät;
 rot (blinkend) = Motorleuchte an, gespeicherter Motorfehler oder Steuergerät fordert Warnlampe an.
 Reine Alt-Einträge anderer Steuergeräte zählen nicht, stehen aber im Log. Einmal gesehene Fehler bleiben bis zum Trennen stehen.
+
+## Cockpit-Ansicht
+Eigenes Layout „Cockpit“ (über ⊞ auf der Fahrseite): links Tempo mit Wählhebel/Gang, rechts Drehzahl mit Motorlast,
+in der Mitte Statusleiste (zeigt die wichtigste Warnung aus allen überwachten Werten und Fehlercodes, sonst „Alle Systeme OK“
+bzw. „Warmlauf“), Reifendruck am Fahrzeug, Kühlmittel, Getriebeöl, Batterie, Tank, Verbrauch, Fehler. Für Querformat optimiert.
