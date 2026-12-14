@@ -530,6 +530,34 @@ class Elm {
 }
 
 // Antwort von Mode 01 / 22 in Datenbytes zerlegen
+// UDS-Antwort sauber zusammensetzen und prüfen (ISO-TP über ELM327, Header aus):
+// Längenzeile (3 Hex-Ziffern), Rahmen „0:“…„F:“ lückenlos, „7F xx 78“ (bitte warten) wird übersprungen.
+// Rückgabe {bytes} (ab Antwort-SID, ohne Präfix) | {bytes:null} (keine passende Antwort) | {err:'…'}.
+function udsParse(resp, prefix){
+  const up = resp.toUpperCase();
+  if (/BUFFER FULL|DATA ERROR|CAN ERROR|<RX ERROR/.test(up)) return {err:'Übertragungsfehler des Adapters'};
+  const lines = up.split('\n').map(l=>l.replace(/\s/g,'')).filter(l=>l && !/^7F..78$/.test(l) && !/^SEARCHING/.test(l));
+  let declared=null, seq=-1, hex='';
+  for (const l of lines){
+    if (/^[0-9A-F]{3}$/.test(l)){ declared=parseInt(l,16); seq=-1; hex=''; continue; }
+    const m = l.match(/^([0-9A-F]):([0-9A-F]*)$/);
+    if (m){
+      const idx=parseInt(m[1],16);
+      if (seq>=0 && idx!==((seq+1)&15)) return {err:`Rahmen ${((seq+1)&15).toString(16).toUpperCase()} fehlt`};
+      seq=idx; hex+=m[2]; continue;
+    }
+    if (/^[0-9A-F]+$/.test(l) && declared==null){ hex+=l; continue; }
+  }
+  if (!hex.startsWith(prefix)) return {bytes:null};
+  const all=[]; for (let k=0;k+1<hex.length;k+=2) all.push(parseInt(hex.substr(k,2),16));
+  if (declared!=null){
+    if (all.length < declared) return {err:`unvollständig: ${all.length} von ${declared} Bytes`};
+    all.length = declared;
+  }
+  const bytes = all.slice(prefix.length/2);
+  if ((bytes.length-1) % 4) return {err:`Länge passt nicht zu 4-Byte-Einträgen (${bytes.length} Bytes)`};
+  return {bytes};
+}
 function bytesAfter(resp, prefix){
   const s = resp.toUpperCase().replace(/SEARCHING\.\.\.|BUS INIT\.*\s*(OK)?/g,'').split('\n')
     .map(l=>l.replace(/\s/g,'').replace(/^[0-9A-F]:/,'')).join('');
@@ -658,8 +686,16 @@ async function readFaults(probe=false){
   let hist=0;
   for (const [name,h] of list){
     await elm.send('ATSH'+h);
-    const r = await elm.send('1902FF', probe?1500:2500);
-    const b = bytesAfter(r, '5902');
+    // Maske 8F: nur Fehler mit Status „fehlerhaft / dieser Zyklus / vorläufig / bestätigt / Warnlampe“
+    const r = await elm.send('19028F', probe?3000:4000);
+    const u = udsParse(r, '5902');
+    if (u.err){
+      if (probe) faultMods.push([name,h]);
+      faultRep[name] = {h, act:[], old:[], bad:u.err, raw:r.replace(/\n/g,' | ').slice(0,900)};
+      log(`Fehlerspeicher ${name}: Antwort unplausibel (${u.err}) – nicht gezählt. Roh: ${r.replace(/\n/g,' | ')}`);
+      continue;
+    }
+    const b = u.bytes;
     if (!b){ if (probe){ const t=/7F19/.test(r.replace(/\s/g,''))?'Dienst nicht unterstützt':'keine Antwort'; faultProbe.push(`${name} (${h}): ${t}`); log(`Fehlerspeicher ${name} (${h}): ${t}`); } continue; }
     if (probe) faultMods.push([name,h]);
     const act=[], old=[];
@@ -669,7 +705,7 @@ async function readFaults(probe=false){
       else if (sta & 0x07) { noteFault(name+' '+code,'warn'); act.push(code); }   // aktuell / dieser Zyklus / vorläufig
       else if (sta & 0x08) { old.push(code); hist++; }                           // nur gespeichert (Altlast)
     }
-    faultRep[name] = {h, act, old};
+    faultRep[name] = {h, act, old, raw:r.replace(/\n/g,' | ').slice(0,900)};
     if (probe || act.length) log(`Fehlerspeicher ${name}: ${act.length} aktiv${act.length?' ('+act.join(', ')+')':''}, ${old.length} alt${old.length?' ('+old.join(', ')+')':''}`);
   }
   await elm.send('ATSH7E0');
@@ -796,7 +832,8 @@ $('btnDtc').onclick = async () => {
   // Weitere Steuergeräte: Ergebnis der letzten automatischen Abfrage (bleibt bis zum Trennen erhalten)
   html += `<h3 style="margin:14px 0 6px;font-size:15px">Weitere Steuergeräte${faultTime?' (Stand '+faultTime+')':''}</h3>`;
   for (const [name,r] of Object.entries(faultRep))
-    html += `<div class="dtc"><b>${name} (${r.h})</b><span>${r.act.length} aktiv${r.act.length?': '+r.act.join(', '):''} · ${r.old.length} alt${r.old.length?': '+r.old.join(', '):''}</span></div>`;
+    html += r.bad ? `<div class="dtc"><b>${name} (${r.h})</b><span>Antwort unplausibel (${r.bad}) – nicht gezählt<br><small style="word-break:break-all;opacity:.7">${r.raw}</small></span></div>` :
+      `<div class="dtc"><b>${name} (${r.h})</b><span>${r.act.length} aktiv${r.act.length?': '+r.act.join(', '):''} · ${r.old.length} alt${r.old.length?': '+r.old.join(', '):''}</span></div>`;
   for (const t of faultProbe) html += `<div class="dtc"><span class="hint">${t}</span></div>`;
   if (!Object.keys(faultRep).length && !faultProbe.length) html += '<span class="hint">Noch keine Abfrage – erst verbinden.</span>';
   $('dtcList').innerHTML = html;
