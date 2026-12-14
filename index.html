@@ -85,12 +85,13 @@
   .dpair .dtrack{height:9px;margin-top:2px}
   .dpair .dtrack.warn i{background:var(--warn)} .dpair .dtrack.crit i{background:var(--crit)}
   #dg.lb16 .dbar.combo{padding-left:6px;padding-right:6px}
-  @container (max-width:175px){ .dpair{gap:5px} .dpair .pv{justify-content:center} .dpair .pv span{display:none} .dbar.shiftc .dbh .n.ic{display:none} .dbar.shiftc .dbh{justify-content:center} }
+  @container (max-width:175px){ .dpair{gap:5px} .dpair .pv{justify-content:center} .dpair .pv span{display:none} .dbar.shiftc .dbh{display:none} }
   .dbar.combo .dbh .n.ic{flex:none}
-  .dbh .v .g{font-size:.7em;color:var(--accent);margin-left:4px}
-  .dseg{display:flex;gap:3px;margin-top:3px} .dseg i{flex:1;height:12px;border-radius:3px;background:#1a222d;transition:background .2s}
-  .dseg i.on{background:var(--ok)} .dseg i.cur{background:var(--accent)}
-  #dg.lb16 .dseg i{height:13px}
+  .dshift{display:flex;gap:5px} .dshift>div{flex:1;min-width:0;display:flex;flex-direction:column;align-items:center;
+    background:#121a23;border-radius:7px;padding:2px 0 4px}
+  .dshift span{font-size:11px;color:#8a96a3;font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+  .dshift b{font-size:clamp(18px,26cqi,34px);line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .dshift b sup{font-size:.45em;color:#8a96a3;margin-left:1px}
   .dtrack{position:relative;height:12px;background:#1a222d;border-radius:5px;margin-top:3px;overflow:hidden}
   .dtrack i{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--ok);border-radius:5px;transition:width .3s,left .3s,background .2s}
   .dzones{position:relative;height:3px;margin-top:2px}
@@ -1026,9 +1027,8 @@ function renderCombo(s, i, el){
     const pv=state.prndl.v, gv=state.gearRaw.v, letter=PRNDL[pv];
     // Gang nur zeigen, wenn eine Fahrstufe drin ist (D oder unbekannter Code wie M)
     const showGear = pv!=null && letter!=='P' && letter!=='R' && letter!=='N' && gv>=1 && gv<=6;
-    $('bv_'+i).innerHTML = !state.prndl.supported ? 'n/v' : fmtPrndl(pv) + (showGear ? `<span class="g">${gv}</span>` : '');
-    $('bu_'+i).textContent = showGear && !GEAR_CONFIRMED ? '?' : '';
-    for (let g=1; g<=6; g++){ const seg=$(`bg_${i}_${g}`); seg.classList.toggle('cur', showGear && g===gv); seg.classList.toggle('on', showGear && g<gv); }
+    $('bv_'+i).textContent = !state.prndl.supported ? 'n/v' : fmtPrndl(pv);
+    $('bg_'+i).innerHTML = !state.gearRaw.supported ? 'n/v' : showGear ? gv + (GEAR_CONFIRMED ? '' : '<sup>?</sup>') : '–';
   }
 }
 // Umrandung: rot/orange bei Warnung, blau wenn kalt, grün im Idealbereich, sonst grau.
@@ -1055,8 +1055,8 @@ const iconSpan = s => `<span class="n ic" title="${s.name}"><svg viewBox="-1 -1 
 function barHTML(s, i){
   if (s.combo==='pair') return `<div class="dbar combo" id="db_${i}" data-b="${i}"><div class="dbh">${iconSpan(s)}<small>${s.unit}</small></div>
     <div class="dpair">${s.parts.map((p,k)=>`<div><div class="pv"><span>${s.tags[k]}</span><b id="bv_${i}_${k}">–</b></div><div class="dtrack" id="bt_${i}_${k}"><i id="bf_${i}_${k}"></i></div></div>`).join('')}</div></div>`;
-  if (s.combo==='shift') return `<div class="dbar combo shiftc" id="db_${i}" data-b="${i}"><div class="dbh">${iconSpan(s)}<span class="v" id="bv_${i}">–</span><small id="bu_${i}"></small></div>
-    <div class="dseg">${[1,2,3,4,5,6].map(g=>`<i id="bg_${i}_${g}"></i>`).join('')}</div></div>`;
+  if (s.combo==='shift') return `<div class="dbar combo shiftc" id="db_${i}" data-b="${i}"><div class="dbh">${iconSpan(s)}</div>
+    <div class="dshift"><div><span>Hebel</span><b id="bv_${i}">–</b></div><div><span>Gang</span><b id="bg_${i}">–</b></div></div></div>`;
   return `<div class="dbar" id="db_${i}" data-b="${i}"><div class="dbh">${(ICONS[s.id]||BAR_ICONS[s.id])
       ? `<span class="n ic" title="${s.name}"><svg viewBox="-1 -1 26 26" fill="none" stroke="${GLOW}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[s.id]||BAR_ICONS[s.id]}</svg></span>`
       : `<span class="n">${s.short||s.name}</span>`}
