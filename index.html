@@ -80,11 +80,12 @@
   .dbar.combo{container-type:inline-size}
   .dpair{display:flex;gap:8px;margin-top:2px} .dpair>div{flex:1;min-width:0}
   .dpair .pv{display:flex;align-items:baseline;gap:4px;white-space:nowrap}
-  .dpair .pv b{font-size:24px;line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}
+  .dpair .pv b{font-size:clamp(13px,19cqi,24px);line-height:1.1;font-weight:700;font-variant-numeric:tabular-nums}
   .dpair .pv span{font-size:13px;color:#8a96a3;font-weight:600}
   .dpair .dtrack{height:9px;margin-top:2px}
   .dpair .dtrack.warn i{background:var(--warn)} .dpair .dtrack.crit i{background:var(--crit)}
-  @container (max-width:175px){ .dpair{flex-direction:column;gap:4px} .dbar.shiftc .dbh .n.ic{display:none} .dbar.shiftc .dbh{justify-content:center} }
+  #dg.lb16 .dbar.combo{padding-left:6px;padding-right:6px}
+  @container (max-width:175px){ .dpair{gap:5px} .dpair .pv{justify-content:center} .dpair .pv span{display:none} .dbar.shiftc .dbh .n.ic{display:none} .dbar.shiftc .dbh{justify-content:center} }
   .dbar.combo .dbh .n.ic{flex:none}
   .dbh .v .g{font-size:.7em;color:var(--accent);margin-left:4px}
   .dseg{display:flex;gap:3px;margin-top:3px} .dseg i{flex:1;height:12px;border-radius:3px;background:#1a222d;transition:background .2s}
