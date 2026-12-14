@@ -276,12 +276,18 @@
 // sonst jede 5. Runde. warnHi/critHi/warnLo/critLo: Farbschwellen.
 // Rundinstrumente (Fahrmodus): gmin/gmax = Skalenbereich, cold = blauer Bereich darunter,
 // normal = grüner Bereich [von,bis], ldiv = Skalenbeschriftung teilen (Drehzahl x1000).
+// Tempo grün = innerhalb der Messtoleranz um die deutschen Tempolimits (StVO / Bußgeldkatalog):
+// Toleranzabzug bis 100 km/h 3 km/h, darüber 3 % des Messwerts (auf ganze km/h aufgerundet).
+// Obere Grenze = höchster Messwert, der nach Abzug noch nicht über dem Limit liegt; untere Grenze = Limit − Toleranz.
+const SPEED_LIMITS = [30, 50, 70, 80, 100, 120];
+const speedTol = m => m<=100 ? 3 : Math.ceil(m*0.03);
+const SPEED_IDEAL = SPEED_LIMITS.map(L=>{ let hi=L; while ((hi+1) - speedTol(hi+1) <= L) hi++; return [L - speedTol(L), hi]; });
 const SENSORS = [
   {g:'Fahrt'},
   {id:'rpm',   name:'Drehzahl',        unit:'U/min', pid:'0C', f:(a,b)=>(a*256+b)/4, min:0, max:6500, gmax:7000, ldiv:1000, gunit:'x1000 U/min', normal:[1200,3000], warnHi:5500, critHi:6200, dec:0, fast:true, gauge:true},
   {id:'prndl', name:'Wählhebel (P/R/N/D)', short:'Wählhebel', unit:'', ford22:'1E18', fmt:'prndl', min:0, max:1, dec:0, fast:true, noGauge:true, badge:'Ford'},
   {id:'gearRaw', name:'Gang? (Ford 1E12, roh, unbestätigt)', short:'Gang? roh', unit:'', ford22:'1E12', min:0, max:6, dec:0, fast:true, noGauge:true, badge:'Test'},
-  {id:'speed', name:'Geschwindigkeit', short:'Tempo', unit:'km/h',  pid:'0D', f:a=>a, min:0, max:200, gmax:220, major:20, mid:10, minor:5, mph:true, ring:true, ideal:[[45,55],[95,105],[115,125]], dec:0, fast:true, gauge:true},
+  {id:'speed', name:'Geschwindigkeit', short:'Tempo', unit:'km/h',  pid:'0D', f:a=>a, min:0, max:200, gmax:220, major:20, mid:10, minor:5, mph:true, ring:true, ideal:SPEED_IDEAL, dec:0, fast:true, gauge:true},
 
   {g:'Temperaturen'},
   {id:'coolant', name:'Kühlmittel',        unit:'°C', pid:'05', f:a=>a-40, min:-20, max:130, gmin:40, cold:70, normal:[80,102], warnHi:105, critHi:112, dec:0},

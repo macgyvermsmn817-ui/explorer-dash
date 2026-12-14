@@ -72,3 +72,8 @@ bzw. „Warmlauf“), Reifendruck am Fahrzeug, Kühlmittel, Getriebeöl, Batteri
 Im Ford-Scan-Bereich „Fahrwerk“ wählen: durchsucht ABS/ESP (760), AWD-Modul (703), Lenkung (730), Lenksäule (724)
 und einen erweiterten PCM-Bereich nach Mode-22-Werten. Nicht antwortende Steuergeräte werden übersprungen.
 Danach werden die Bereiche auf die Treffer eingegrenzt, damit Vergleichsscans (Fahrmodus, Lenkung, Bremse) schnell gehen.
+
+## Tempo-Farben (Tempolimits mit Messtoleranz)
+Grün, wenn die Geschwindigkeit innerhalb der Messtoleranz um ein deutsches Tempolimit liegt
+(`SPEED_LIMITS` = 30, 50, 70, 80, 100, 120). Toleranz: bis 100 km/h 3 km/h, darüber 3 % (aufgerundet).
+Ergibt: 27–33, 47–53, 67–73, 77–83, 97–104, 116–124 km/h. Gilt für Rundinstrument und Cockpit.
