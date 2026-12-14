@@ -67,3 +67,8 @@ Reine Alt-Einträge anderer Steuergeräte zählen nicht, stehen aber im Log. Ein
 Eigenes Layout „Cockpit“ (über ⊞ auf der Fahrseite): links Tempo mit Wählhebel/Gang, rechts Drehzahl mit Motorlast,
 in der Mitte Statusleiste (zeigt die wichtigste Warnung aus allen überwachten Werten und Fehlercodes, sonst „Alle Systeme OK“
 bzw. „Warmlauf“), Reifendruck am Fahrzeug, Kühlmittel, Getriebeöl, Batterie, Tank, Verbrauch, Fehler. Für Querformat optimiert.
+
+## Fahrwerk-Scan (Entdeckung)
+Im Ford-Scan-Bereich „Fahrwerk“ wählen: durchsucht ABS/ESP (760), AWD-Modul (703), Lenkung (730), Lenksäule (724)
+und einen erweiterten PCM-Bereich nach Mode-22-Werten. Nicht antwortende Steuergeräte werden übersprungen.
+Danach werden die Bereiche auf die Treffer eingegrenzt, damit Vergleichsscans (Fahrmodus, Lenkung, Bremse) schnell gehen.
