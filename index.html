@@ -75,6 +75,8 @@
   .ck-unit{font:600 12px system-ui,sans-serif;fill:#5f7f9c;text-anchor:middle;letter-spacing:2px}
   .ck-prog{filter:drop-shadow(0 0 5px rgba(0,210,255,.55));transition:stroke-dasharray .25s linear}
   .ck-tip{filter:drop-shadow(0 0 6px #7fe9ff);transition:cx .25s linear,cy .25s linear}
+  .ck-limv{font:800 19px system-ui,sans-serif;font-variant-numeric:tabular-nums}
+  .ck-blink{animation:ckblink .8s steps(2,start) infinite} @keyframes ckblink{to{opacity:.25}}
   .ck-prndl{font:700 24px system-ui,sans-serif;text-anchor:middle;fill:#33475a}
   .ck-prndl .on{fill:#00e0ff} .ck-gear{fill:#f2f8ff;font-size:30px}
   .ck-sub{font:600 14px system-ui,sans-serif;fill:#5f7f9c;text-anchor:middle;letter-spacing:1px} .ck-subv{fill:#eef6ff;font-size:27px;font-weight:700;font-variant-numeric:tabular-nums} .ck-subu{font-size:12px}
@@ -1326,9 +1328,8 @@ function ckGauge(key, max, step, red, unit, warn){
     <path id="ckarc_${key}" d="${arcPath(C,C,R,ckRad(135),ckRad(405))}" pathLength="1000" stroke="url(#ckgr_${key})" stroke-width="14" fill="none" stroke-linecap="round" stroke-dasharray="0 1000" class="ck-prog"/>
     <circle id="cktip_${key}" r="7" fill="#e9fbff" class="ck-tip" cx="-50" cy="-50"/>
     ${ticks}${labels}
-    ${key==='speed' ? `<g id="cklim" style="display:none" transform="translate(0,-4)"><circle cx="150" cy="102" r="20" fill="#fff" stroke="#e30613" stroke-width="5" id="cklimc"/>
-      <g id="cklimfree" style="display:none" stroke="#555" stroke-width="1.6"><path d="M137 115l26-26M141 119l26-26M133 111l26-26"/></g>
-      <text id="cklimv" x="150" y="109" text-anchor="middle" style="font:800 20px system-ui,sans-serif" fill="#111"></text></g>` : ''}
+    ${key==='speed' ? `<g id="cklim" style="display:none" transform="translate(0,-4)"><circle cx="150" cy="102" r="19" fill="rgba(5,12,18,.85)" stroke-width="3.5" id="cklimc" class="ck-limc"/>
+      <text id="cklimv" x="150" y="109" text-anchor="middle" class="ck-limv"></text></g>` : ''}
     <text x="150" y="172" class="ck-big" id="ckval_${key}">–</text>
     <text x="150" y="198" class="ck-unit">${unit}</text>
     <g id="cksub_${key}"></g>
@@ -1398,13 +1399,17 @@ function renderCockpit(){
   const lim=state.limit, lg=$('cklim');
   lg.style.display = lim.supported && lim.v!=null ? '' : 'none';
   if (lim.v!=null){
-    const free = lim.v===0;
-    $('cklimfree').style.display = free ? '' : 'none';
-    $('cklimc').setAttribute('stroke', free ? '#888' : '#e30613');
-    $('cklimc').setAttribute('stroke-width', free ? 2 : 5);
-    $('cklimc').setAttribute('stroke-dasharray', lim.implicit && !free ? '6 4' : '');
-    $('cklimv').textContent = free ? '' : lim.v;
-    $('cklimv').style.fontSize = lim.v>=100 ? '16px' : '20px';
+    // Kreis im Cockpit-Stil: grün = im Rahmen (bis Toleranzgrenze), rot blinkend = überschritten, grau = kein Limit
+    const free = lim.v===0, sp=state.speed.v;
+    const over = !free && sp!=null && sp > SPEED_IDEAL_FOR(lim.v)[1];
+    const col = free ? '#6b7c8d' : over ? ZONE.crit : COLORS[''];
+    const c=$('cklimc'), t=$('cklimv');
+    c.setAttribute('stroke', col); c.style.filter = `drop-shadow(0 0 5px ${col}b3)`;
+    c.setAttribute('stroke-dasharray', lim.implicit && !free ? '7 4' : '');
+    lg.classList.toggle('ck-blink', over);
+    t.textContent = free ? 'frei' : lim.v;
+    t.style.fill = free ? '#8fa3b8' : '#f2f8ff';
+    t.style.fontSize = free ? '12px' : lim.v>=100 ? '16px' : '19px';
   }
   // Wählhebel + Gang
   const letter = state.prndl.v==null ? null : fmtPrndl(state.prndl.v);
