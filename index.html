@@ -1329,6 +1329,7 @@ function ckGauge(key, max, step, red, unit, warn){
     <circle id="cktip_${key}" r="7" fill="#e9fbff" class="ck-tip" cx="-50" cy="-50"/>
     ${ticks}${labels}
     ${key==='speed' ? `<g id="cklim" style="display:none" transform="translate(0,-4)"><circle cx="150" cy="102" r="19" fill="rgba(5,12,18,.85)" stroke-width="3.5" id="cklimc" class="ck-limc"/>
+      <g id="cklimfree" style="display:none" stroke="#6b7c8d" stroke-width="2.6" stroke-linecap="round"><path d="M139.5 112.5L156.5 95.5M144 117L161 100M135 108L152 91"/></g>
       <text id="cklimv" x="150" y="109" text-anchor="middle" class="ck-limv"></text></g>` : ''}
     <text x="150" y="172" class="ck-big" id="ckval_${key}">–</text>
     <text x="150" y="198" class="ck-unit">${unit}</text>
@@ -1407,9 +1408,10 @@ function renderCockpit(){
     c.setAttribute('stroke', col); c.style.filter = `drop-shadow(0 0 5px ${col}b3)`;
     c.setAttribute('stroke-dasharray', lim.implicit && !free ? '7 4' : '');
     lg.classList.toggle('ck-blink', over);
-    t.textContent = free ? 'frei' : lim.v;
-    t.style.fill = free ? '#8fa3b8' : '#f2f8ff';
-    t.style.fontSize = free ? '12px' : lim.v>=100 ? '16px' : '19px';
+    $('cklimfree').style.display = free ? '' : 'none';
+    t.textContent = free ? '' : lim.v;
+    t.style.fill = col;
+    t.style.fontSize = lim.v>=100 ? '16px' : '19px';
   }
   // Wählhebel + Gang
   const letter = state.prndl.v==null ? null : fmtPrndl(state.prndl.v);
