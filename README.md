@@ -115,3 +115,10 @@ Bekannter Fehlercode (12/2026): **P1450** vorläufig (EVAP, „Unable to Bleed U
 ## Update aufs Handy
 App zweimal schließen und neu öffnen. Hängt ein GitHub-Pages-Deploy, hilft ein leerer Commit.
 `sw.js`: Cache-Version bei jedem Update hochzählen.
+
+## GPS-Tempolimit – Aktualisierung (12/2026)
+- Straßenabgleich läuft bei **jedem** GPS-Punkt, auch während ein Kartenabruf noch läuft (vorher blieb das alte Limit bis zum Ende des Abrufs stehen → verzögerte Wechsel 30 → 50).
+- Karte wird **in Fahrtrichtung voraus** geladen (Mitte 400 m voraus, Umkreis 1,2 km, Nachladen ab 450 m Abstand).
+- Abruf max. 20 s je Server; bei Fehlern Wartezeit 5/10/20/40/60 s statt Dauerabfragen (verhindert Sperre durch Overpass).
+- Wohnstraßen (`highway=residential`) ohne Schild-Tag gelten als **50 innerorts (abgeleitet)**.
+- Log: jeder Limitwechsel und jeder Kartenabruf (mit Dauer) wird protokolliert.

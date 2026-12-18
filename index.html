@@ -1270,7 +1270,8 @@ let cfg = loadCfg(), editing=false;
 // Holt alle Straßen im Umkreis (ein Abruf je ~700 m Fahrstrecke), ordnet die eigene Position lokal der
 // passenden Straße zu (Abstand + Fahrtrichtung) und liest deren Tempolimit. Kein Blitzer-Bezug.
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
-const GPS = {on:false, watch:null, pos:null, heading:null, last:null, ways:[], center:null, loading:false, err:'', src:'', road:''};
+const GPS = {on:false, watch:null, pos:null, heading:null, last:null, ways:[], center:null, loading:false, err:'', src:'', road:'', nextTry:0, fails:0, logged:undefined};
+const GPS_R = 1200, GPS_RELOAD = 450, GPS_AHEAD = 400;   // Umkreis, Nachladen ab Abstand zur Kachelmitte, Vorausschau in Fahrtrichtung (m)
 const toRad = d => d*Math.PI/180;
 function geoDist(a, b){ // Meter, für kurze Strecken ausreichend
   const x = toRad(b.lon-a.lon)*Math.cos(toRad((a.lat+b.lat)/2)), y = toRad(b.lat-a.lat);
@@ -1299,21 +1300,30 @@ function parseLimit(t, forward){
   const h = t.highway;
   if (h==='motorway' || h==='motorway_link') return {v:0, implicit:true};
   if (h==='living_street') return {v:7, implicit:true};
+  if (h==='residential') return {v:50, implicit:true};   // Wohnstraße ohne Schild: innerorts 50 (Tempo-30-Zonen sind in OSM i. d. R. getaggt)
   return {v:null};
 }
 async function loadWays(p){
   if (GPS.loading) return; GPS.loading=true;
-  const R = 1000;
+  const R = GPS_R, t0 = Date.now(); let ok=false;
   const q = `[out:json][timeout:15];way(around:${R},${p.lat.toFixed(5)},${p.lon.toFixed(5)})[highway~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service)$"];out tags geom;`;
   for (const url of OVERPASS){
     try{
-      const r = await fetch(url, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}});
+      const ac = new AbortController(), to = setTimeout(()=>ac.abort(), 20000);   // max. 20 s je Server
+      const r = await fetch(url, {method:'POST', body:'data='+encodeURIComponent(q), headers:{'Content-Type':'application/x-www-form-urlencoded'}, signal:ac.signal});
+      clearTimeout(to);
       if (!r.ok) throw new Error('HTTP '+r.status);
       const j = await r.json();
       GPS.ways = (j.elements||[]).filter(e=>e.geometry && e.geometry.length>1).map(e=>({tags:e.tags||{}, g:e.geometry.map(n=>({lat:n.lat, lon:n.lon}))}));
-      GPS.center = p; GPS.err=''; log(`GPS: ${GPS.ways.length} Straßen im Umkreis geladen (${new URL(url).host})`);
+      GPS.center = p; GPS.err=''; GPS.fails=0; ok=true;
+      log(`GPS: ${GPS.ways.length} Straßen geladen in ${((Date.now()-t0)/1000).toFixed(1).replace('.',',')} s (${new URL(url).host})`);
       break;
-    }catch(e){ GPS.err = 'Kartenabruf fehlgeschlagen'; log(`GPS: Abruf bei ${new URL(url).host} fehlgeschlagen – ${e.message}`); }
+    }catch(e){ log(`GPS: Abruf bei ${new URL(url).host} fehlgeschlagen – ${e.name==='AbortError'?'Zeitüberschreitung':e.message}`); }
+  }
+  if (!ok){ // nicht im Sekundentakt nachfragen (sonst sperrt der Server): 5, 10, 20, 40, 60 s warten
+    GPS.fails++; const wait=Math.min(60, 5*2**(GPS.fails-1));
+    GPS.nextTry = Date.now()+wait*1000; GPS.err = GPS.ways.length ? '' : 'Kartenabruf fehlgeschlagen';
+    log(`GPS: nächster Kartenabruf in ${wait} s – bis dahin mit vorhandenen Straßen`);
   }
   GPS.loading=false; matchRoad();
 }
@@ -1343,6 +1353,7 @@ function matchRoad(){
   const r=parseLimit(best.w.tags, best.forward);
   GPS.road = best.w.tags.ref || best.w.tags.name || '';
   GPS.src = r.v==null ? '' : r.implicit ? 'implizit' : 'Schild (OSM)';
+  if (r.v!==GPS.logged){ log(`GPS: Limit ${GPS.logged==null?'–':GPS.logged} → ${r.v==null?'unbekannt':r.v===0?'keins':r.v} · ${GPS.road||'ohne Namen'}${r.implicit?' (abgeleitet)':''}`); GPS.logged=r.v; }
   setLimit(r.v, r.implicit);
 }
 function setLimit(v, implicit=false){
@@ -1361,13 +1372,21 @@ function applySpeedLimit(L){
   } else { s.ideal=SPEED_IDEAL; delete s.warnHi; delete s.critHi; }
 }
 function SPEED_IDEAL_FOR(L){ let hi=L; while ((hi+1) - speedTol(hi+1) <= L) hi++; return [L - speedTol(L), hi]; }
+function aheadOf(p){
+  if (GPS.heading==null) return p;
+  const b=toRad(GPS.heading);
+  return {lat: p.lat + GPS_AHEAD*Math.cos(b)/110540, lon: p.lon + GPS_AHEAD*Math.sin(b)/(111320*Math.cos(toRad(p.lat)))};
+}
 function onGps(pos){
   const c=pos.coords, p={lat:c.latitude, lon:c.longitude};
   if (c.heading!=null && !isNaN(c.heading) && (c.speed||0)>1.5) GPS.heading=c.heading;
   else if (GPS.last && geoDist(GPS.last,p)>15) GPS.heading=bearing(GPS.last,p);
   if (!GPS.last || geoDist(GPS.last,p)>15) GPS.last=p;
   GPS.pos=p; GPS.acc=c.accuracy; state.limit.supported=true;
-  if (!GPS.center || geoDist(GPS.center,p)>700) loadWays(p); else matchRoad();
+  // Kartenausschnitt rechtzeitig und in Fahrtrichtung voraus nachladen – und IMMER mit den
+  // vorhandenen Straßen abgleichen, auch während der Abruf läuft (vorher blieb das alte Limit stehen).
+  if (!GPS.loading && Date.now()>=GPS.nextTry && (!GPS.center || geoDist(GPS.center,p)>GPS_RELOAD)) loadWays(aheadOf(p));
+  matchRoad();
   gpsStatus();
 }
 function gpsStatus(){
