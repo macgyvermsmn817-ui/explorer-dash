@@ -259,6 +259,12 @@
 
 <section id="logPanel" class="panel" hidden>
   <h2>Kommunikations-Log</h2>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:8px;align-items:center">
+    <button id="btnLogCopy">Kopieren</button>
+    <button id="btnLogShare">Teilen</button>
+    <button id="btnLogClear">Leeren</button>
+    <span id="logInfo" class="hint"></span>
+  </div>
   <pre id="log"></pre>
 </section>
 
@@ -477,8 +483,8 @@ function status(text, cls){
 const logLines = [];
 function log(line){
   logLines.push(new Date().toLocaleTimeString('de-DE')+' '+line);
-  if (logLines.length>300) logLines.splice(0, logLines.length-300);
-  if (!$('logPanel').hidden) { const el=$('log'); el.textContent = logLines.join('\n'); el.scrollTop = el.scrollHeight; }
+  if (logLines.length>5000) logLines.splice(0, logLines.length-5000);   // zum Teilen bis 5000 Zeilen behalten
+  if (!$('logPanel').hidden) { const el=$('log'); el.textContent = logLines.slice(-300).join('\n'); el.scrollTop = el.scrollHeight; }
 }
 
 // ---------- ELM327 über BLE --------------------------------------------
@@ -1077,6 +1083,41 @@ $('btnScanShare').onclick = () => navigator.share?.({title:'Ford-Scan Explorer',
 try{ const last=localStorage.getItem('explorerDashScan'); if (last){ scanReport=last; $('scanOut').textContent=last; $('btnScanCopy').disabled=false; $('btnScanShare').disabled=!navigator.share; $('scanStatus').textContent='Letztes Scan-Ergebnis:'; } }catch(e){}
 
 $('btnLog').onclick = () => { const p=$('logPanel'); p.hidden=!p.hidden; log('Log geöffnet'); };
+
+// ---------- Log kopieren / teilen ---------------------------------------
+function logText(){
+  const head = [
+    'Explorer Dash – Kommunikations-Log',
+    `Erstellt: ${new Date().toLocaleString('de-DE')}`,
+    `Status: ${$('statusText').textContent}${device?.name ? ' · Adapter '+device.name : ''}${protoNum ? ' · Protokoll '+protoNum : ''}`,
+    `Zeilen: ${logLines.length}`, ''];
+  return head.concat(logLines).join('\n');
+}
+function logMsg(t){ $('logInfo').textContent=t; clearTimeout(logMsg.t); logMsg.t=setTimeout(()=>$('logInfo').textContent='',4000); }
+$('btnLogCopy').onclick = async () => {
+  const txt = logText();
+  try{ await navigator.clipboard.writeText(txt); logMsg(`✔ ${logLines.length} Zeilen kopiert`); }
+  catch(e){ // Fallback: Text markieren und kopieren
+    const ta=document.createElement('textarea'); ta.value=txt; ta.style.position='fixed'; ta.style.opacity='0';
+    document.body.appendChild(ta); ta.select();
+    try{ document.execCommand('copy'); logMsg(`✔ ${logLines.length} Zeilen kopiert`); }catch(_){ logMsg('Kopieren nicht möglich – bitte „Teilen“ nutzen'); }
+    ta.remove();
+  }
+};
+$('btnLogShare').onclick = async () => {
+  const txt = logText();
+  const name = `explorer-log-${new Date().toISOString().slice(0,16).replace(/[:T]/g,'-')}.txt`;
+  try{
+    const file = new File([txt], name, {type:'text/plain'});
+    if (navigator.canShare?.({files:[file]})) await navigator.share({files:[file], title:'Explorer Dash Log'});   // als Textdatei
+    else if (navigator.share) await navigator.share({title:'Explorer Dash Log', text:txt});
+    else { // kein Teilen-Dialog: als Datei herunterladen
+      const a=document.createElement('a'); a.href=URL.createObjectURL(file); a.download=name; a.click();
+      logMsg('Als Datei gespeichert (Downloads)');
+    }
+  }catch(e){ if (e.name!=='AbortError') logMsg('Teilen fehlgeschlagen: '+e.message); }
+};
+$('btnLogClear').onclick = () => { logLines.length=0; $('log').textContent=''; logMsg('Log geleert'); };
 
 // ---------- Fahrmodus: analoge Rundinstrumente ---------------------------
 // ---------- Symbole im Kontrollleuchten-Stil (24×24, Linien) ------------
