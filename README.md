@@ -28,11 +28,12 @@ Dank Service Worker läuft die App nach dem ersten Laden auch **offline**.
   Außentemp., Batteriespannung (Adapter + PCM), Last, Drosselklappe, MAF, Verbrauch (aus MAF berechnet),
   Saugrohrdruck, Zündzeitpunkt, Tank, Laufzeit, Kraftstofftrimm Bank 1/2
 - Nicht unterstützte PIDs werden automatisch erkannt und ausgegraut (`n/v`)
-- Farbige Warnschwellen (gelb/rot), min/max seit Verbindungsaufbau
+- Einheitliche Farblogik: grün normal/Idealbereich, blau kalt, orange Warnung, rot kritisch (Grenzen pro Sensor im Array `SENSORS`); min/max seit Verbindungsaufbau
 - **Fehlercodes** lesen (Mode 03 gespeichert + Mode 07 vorläufig) – nur lesen, kein Löschen
 - **CSV-Aufzeichnung** (Semikolon, Dezimalkomma → direkt Excel-tauglich), 2 Werte/Sek.
-- **Log**: Rohkommunikation mit dem Adapter zur Fehlersuche
-- Bildschirm bleibt während der Verbindung an (Wake Lock)
+- **Log**: Rohkommunikation mit dem Adapter zur Fehlersuche – **Kopieren**, **Teilen** (als .txt), **Leeren**; bis 5000 Zeilen gepuffert
+- Bildschirm bleibt während der Verbindung an (Wake Lock, wird automatisch erneuert)
+- **Automatische Neuverbindung** bei Verbindungsabriss + Wächter (10 s ohne Antwort → Neuaufbau)
 - Demo-Modus zum Testen ohne Auto
 
 \* Motoröltemperatur (PID 5C) wird vom 2012er PCM vermutlich nicht geliefert → `n/v`.
@@ -83,3 +84,34 @@ Hauptseite → „GPS-Tempolimit an“ (Standortfreigabe nötig). Lädt Straßen
 neu nach ~700 m, und ordnet die Position per Abstand + Fahrtrichtung der Straße zu. Limit aus `maxspeed` (auch :forward/:backward,
 Zonen, DE:urban = 50, DE:rural = 100, Autobahn ohne Limit = „frei“, verkehrsberuhigt ≈ 7). Mit bekanntem Limit färbt sich der Tacho:
 grün im Toleranzband, orange darüber, rot ab Limit + 21 km/h. Cockpit zeigt ein Verkehrsschild im Tacho (gestrichelt = abgeleitet).
+
+
+## Verbindung, Neuverbindung & Log
+- Reißt die BLE-Verbindung ab, ohne dass „Trennen“ getippt wurde, verbindet die App selbst neu
+  (bis 40 Versuche, alle 3 s; im Hintergrund wird gewartet). Fahrmodus und Aufzeichnung laufen weiter.
+- Wächter: kommt 10 s keine Antwort vom Adapter (z. B. App war von Android eingefroren), wird die Verbindung neu aufgebaut.
+- Android friert Web-Apps im Hintergrund ein (App-Wechsel, Display aus). Im Log steht dann
+  „App im Hintergrund / Display aus“ bzw. „App wieder im Vordergrund“.
+- Log teilen: Log → **Teilen** (Textdatei mit Kopfzeilen: Zeit, Status, Adapter, Protokoll) oder **Kopieren**.
+
+## Ford-Werte – Stand der Entschlüsselung
+| Steuergerät | Kennung | Bedeutung | Status |
+|---|---|---|---|
+| PCM 7E0 | 22 1E18 (letztes Byte) | Wählhebel: 06 = P, 0C = R, 05 = N, 09 = D, sonst M | bestätigt (M-Code noch nicht notiert) |
+| PCM 7E0 | 22 1E04 | Statusbits: 0x02 = Start erlaubt (P/N), 0x20 = Fahrstufe eingelegt (R/D) | bestätigt, in der App nicht genutzt |
+| PCM 7E0 | 22 1E12 | vermutlich aktueller Gang | unbestätigt (`GEAR_CONFIRMED=false`, Anzeige „?“) |
+| PCM 7E0 | 22 1E1C | Getriebeöltemperatur, 16 Bit / 16 = °C | bestätigt |
+| PCM 7E0 | 22 1E33 / 1E36 | 379 bei Vorwärts- bzw. Rückwärtskupplung | beobachtet |
+| PCM 7E0 | 22 1E2A | unklar (keine Turbinendrehzahl) | offen |
+| PCM 7E0 | 22 16E8 | Lichtmaschine – bisher immer 0 | nicht nutzbar |
+| PCM 7E0 | 22 1310 | Motoröltemperatur (Versuch) | Explorer 3.5 liefert vermutlich nichts |
+| BCM 726 | 22 2813–2816 | Reifendruck VL/VR/HR/HL, 16 Bit / 20 = psi | bestätigt (Solldruck 22 2827/2828 = 35 psi) |
+| BCM 726 | 22 4028 / 4029 | Batterie-Ladezustand % / Batterietemperatur (A−40) | plausibel |
+| PCM 7E0 | Mode 06 MID A2–A7, TID 0C | Zündaussetzer je Zylinder | Standard |
+| TCM 7E1, IPC 720 | – | antworten nicht (nicht vorhanden bzw. MS-CAN) | – |
+
+Bekannter Fehlercode (12/2026): **P1450** vorläufig (EVAP, „Unable to Bleed Up Fuel Tank Vacuum“) – beim 3.5 V6 meist Spülventil (Canister Purge Valve).
+
+## Update aufs Handy
+App zweimal schließen und neu öffnen. Hängt ein GitHub-Pages-Deploy, hilft ein leerer Commit.
+`sw.js`: Cache-Version bei jedem Update hochzählen.
