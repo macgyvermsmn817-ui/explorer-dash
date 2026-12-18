@@ -45,6 +45,16 @@
   pre{margin:0;max-height:40vh;overflow:auto;font-size:11px;line-height:1.35;color:#b9c6d4;white-space:pre-wrap;word-break:break-all}
   .dtc{display:flex;gap:10px;padding:6px 0;border-bottom:1px solid #1e2834;font-size:14px}
   .dtc b{font-family:ui-monospace,monospace;color:var(--warn)}
+  .dcard{border:1px solid #2a3646;border-radius:12px;padding:10px 12px;margin:8px 0;background:#10161e}
+  .dcard.on{border-color:var(--warn)} .dcard.crit{border-color:var(--crit)} .dcard.off{opacity:.75}
+  .dcard .hd{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+  .dcard .cd{font-family:ui-monospace,monospace;font-size:18px;font-weight:700;color:var(--warn)}
+  .dcard.crit .cd{color:var(--crit)} .dcard.off .cd{color:var(--muted)}
+  .bdg{font-size:11px;border:1px solid #2a3646;border-radius:6px;padding:1px 6px;color:var(--muted)}
+  .bdg.on{color:var(--warn);border-color:var(--warn)} .bdg.crit{color:var(--crit);border-color:var(--crit)} .bdg.ok{color:var(--ok);border-color:var(--ok)}
+  .dcard table{width:100%;border-collapse:collapse;margin-top:6px;font-size:13px}
+  .dcard td{padding:3px 0;vertical-align:top;border-top:1px solid #1e2834} .dcard td:first-child{color:var(--muted);width:42%;padding-right:8px}
+  .dcard a{color:var(--accent)} .dcard details{margin-top:6px;font-size:13px} .dcard summary{color:var(--accent);cursor:pointer}
   .hint{font-size:13px;color:var(--muted);line-height:1.45}
   .hint code{color:var(--fg)}
   [hidden]{display:none!important}
@@ -212,7 +222,7 @@
   <button id="btnDrive">🚗 Fahrmodus</button>
   <button id="btnDemo">Demo</button>
   <button id="btnRec" disabled>● Aufzeichnen</button>
-  <button id="btnDtc" disabled>Fehlercodes</button>
+  <button id="btnDtc">Fehlercodes</button>
   <button id="btnLog">Log</button>
 </header>
 
@@ -236,6 +246,15 @@
 <section id="dtcPanel" class="panel" hidden>
   <h2>Fehlerspeicher</h2>
   <div id="dtcList" class="hint">–</div>
+  <h2 style="margin-top:16px">Fehlerprotokoll</h2>
+  <div class="hint">Jeder erkannte Fehler wird hier dauerhaft festgehalten – mit Zeitpunkt, Status, Häufigkeit und den
+    Umständen beim Auftreten (Freeze Frame aus dem Steuergerät). Ford-Steuergeräte haben keine Uhr: Datum und Uhrzeit sind der
+    Zeitpunkt, an dem die App den Fehler <b>erstmals erkannt</b> hat.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">
+    <button id="btnHistCopy">Bericht kopieren</button><button id="btnHistShare">Bericht teilen</button><button id="btnHistClear">Protokoll leeren</button>
+    <span id="histInfo" class="hint"></span>
+  </div>
+  <div id="dtcHist"></div>
 </section>
 
 <section id="scanPanel" class="panel">
@@ -592,7 +611,9 @@ function decodeFordOil(b){
 }
 const supported = new Set();
 
+let SESSION=0;
 async function initElm(){
+  SESSION=Date.now();
   status('Initialisiere Adapter …','busy');
   await elm.send('ATZ', 4000);
   for (const c of ['ATE0','ATL0','ATS0','ATH0','ATAT1','ATSP0']) await elm.send(c);
@@ -688,8 +709,17 @@ async function readFaults(probe=false){
   const mil = !!(s01 && (s01[0]&0x80));
   const stored = decodeDtcs(await elm.send('03',4000),'43') || [];
   const pending = decodeDtcs(await elm.send('07',4000),'47') || [];
+  const perm = decodeDtcs(await elm.send('0A',4000),'4A') || [];   // dauerhaft (nur per Fahrzyklen löschbar)
   stored.forEach(c=>noteFault('PCM '+c,'crit'));
   pending.forEach(c=>noteFault('PCM '+c,'warn'));
+  // fürs Fehlerprotokoll: Einträge je Steuergerät sammeln
+  const hEnt=[], polled=new Set(['PCM']), pcm={};
+  for (const [arr,k] of [[stored,'bestätigt'],[pending,'vorläufig'],[perm,'dauerhaft']]) for (const c of arr) (pcm[c]=pcm[c]||[]).push(k);
+  if (Object.keys(pcm).length){ // Statusbyte zusätzlich per UDS holen, falls das PCM das kann
+    const u = udsParse(await elm.send('1902FF',4000), '5902');
+    const stat = {}; if (u.bytes) for (let i=1;i+3<u.bytes.length;i+=4) stat[dtcName(u.bytes[i],u.bytes[i+1])] = u.bytes[i+3];
+    for (const [c,k] of Object.entries(pcm)) hEnt.push({mod:'PCM', code:c, kinds:k, status:stat[c] ?? null});
+  }
   if (mil) milSeen=true;
   // weitere Steuergeräte
   const list = probe ? UDS_MODS : faultMods;
@@ -708,9 +738,11 @@ async function readFaults(probe=false){
     const b = u.bytes;
     if (!b){ if (probe){ const t=/7F19/.test(r.replace(/\s/g,''))?'Dienst nicht unterstützt':'keine Antwort'; faultProbe.push(`${name} (${h}): ${t}`); log(`Fehlerspeicher ${name} (${h}): ${t}`); } continue; }
     if (probe) faultMods.push([name,h]);
+    polled.add(name);
     const act=[], old=[];
     for (let i=1;i+3<b.length;i+=4){
       const code=dtcName(b[i],b[i+1])+'-'+b[i+2].toString(16).toUpperCase().padStart(2,'0'), sta=b[i+3];
+      hEnt.push({mod:name, h, code, status:sta});
       if (sta & 0x80) { noteFault(name+' '+code,'crit'); act.push(code); }        // Warnlampe angefordert
       else if (sta & 0x07) { noteFault(name+' '+code,'warn'); act.push(code); }   // aktuell / dieser Zyklus / vorläufig
       else if (sta & 0x08) { old.push(code); hist++; }                           // nur gespeichert (Altlast)
@@ -719,6 +751,7 @@ async function readFaults(probe=false){
     if (probe || act.length) log(`Fehlerspeicher ${name}: ${act.length} aktiv${act.length?' ('+act.join(', ')+')':''}, ${old.length} alt${old.length?' ('+old.join(', ')+')':''}`);
   }
   await elm.send('ATSH7E0');
+  await dtcHistUpdate(hEnt, polled);
   faultTime = new Date().toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
   let sev=milSeen?'crit':''; for (const v of faultSeen.values()) if (SEV[v]>SEV[sev]) sev=v;
   st.sev=sev; st.v=faultSeen.size;
@@ -804,7 +837,7 @@ async function connect(){
     await elm.connect(device);
     await initElm();
     status(`Verbunden · ${device.name||'OBD'}`,'on');
-    $('btnConnect').textContent='Trennen'; $('btnRec').disabled=false; $('btnDtc').disabled=false;
+    $('btnConnect').textContent='Trennen'; $('btnRec').disabled=false;
     keepAwake();
     running=true; pollLoop();
   }catch(e){
@@ -815,7 +848,6 @@ async function connect(){
 function disconnect(){ userDisconnect=true; running=false; if (device?.gatt.connected) device.gatt.disconnect(); }
 function onDisconnect(){
   running=false; log('BLE getrennt'+(userDisconnect?' (manuell)':''));
-  $('btnDtc').disabled=true;
   if (userDisconnect || !device){ status('Verbindung getrennt','err'); $('btnConnect').textContent='Verbinden'; return; }
   autoReconnect();
 }
@@ -833,7 +865,7 @@ async function autoReconnect(){
       await initElm();
       reconnecting=false; running=true; pollLoop();
       status(`Verbunden · ${device.name||'OBD'}`,'on'); log(`Neu verbunden nach ${n}. Versuch`);
-      $('btnConnect').textContent='Trennen'; $('btnDtc').disabled=false; keepAwake();
+      $('btnConnect').textContent='Trennen'; keepAwake();
       return;
     }catch(e){
       log(`Neuverbindung ${n} fehlgeschlagen: ${e.message}`);
@@ -873,8 +905,9 @@ function decodeDtcs(resp, mode){
   return codes;
 }
 $('btnDtc').onclick = async () => {
-  if (!elm || demo) return;
-  $('dtcPanel').hidden=false; $('dtcList').textContent='Lese Fehlerspeicher …';
+  $('dtcPanel').hidden=false; renderDtcHist();
+  if (!elm || demo || !running){ $('dtcList').innerHTML='<span class="hint">Nicht verbunden – unten das gespeicherte Fehlerprotokoll.</span>'; return; }
+  $('dtcList').textContent='Lese Fehlerspeicher …';
   paused=true; await sleep(300);
   const stored = decodeDtcs(await elm.send('03',5000),'43');
   const pending = decodeDtcs(await elm.send('07',5000),'47');
@@ -892,6 +925,165 @@ $('btnDtc').onclick = async () => {
   for (const t of faultProbe) html += `<div class="dtc"><span class="hint">${t}</span></div>`;
   if (!Object.keys(faultRep).length && !faultProbe.length) html += '<span class="hint">Noch keine Abfrage – erst verbinden.</span>';
   $('dtcList').innerHTML = html;
+  renderDtcHist();
+};
+
+// ---------- Fehlerprotokoll (dauerhaft, localStorage) ----------------------
+const DTC_DESC = {
+  P0011:'Nockenwellenverstellung Einlass Bank 1 – Frühverstellung zu stark', P0012:'Nockenwellenverstellung Einlass Bank 1 – Spätverstellung zu stark',
+  P0021:'Nockenwellenverstellung Einlass Bank 2 – Frühverstellung zu stark', P0022:'Nockenwellenverstellung Einlass Bank 2 – Spätverstellung zu stark',
+  P0101:'Luftmassenmesser – Bereich/Funktion', P0102:'Luftmassenmesser – Signal zu niedrig', P0103:'Luftmassenmesser – Signal zu hoch',
+  P0112:'Ansauglufttemperatur – Signal zu niedrig', P0113:'Ansauglufttemperatur – Signal zu hoch', P0116:'Kühlmitteltemperatur – Bereich/Funktion',
+  P0117:'Kühlmitteltemperatur – Signal zu niedrig', P0118:'Kühlmitteltemperatur – Signal zu hoch', P0125:'Kühlmitteltemperatur zu niedrig für Regelbetrieb',
+  P0128:'Kühlmittel erreicht Betriebstemperatur nicht (Thermostat)', P0131:'Lambdasonde B1S1 – Spannung zu niedrig', P0133:'Lambdasonde B1S1 – träge',
+  P0171:'Gemisch zu mager Bank 1', P0172:'Gemisch zu fett Bank 1', P0174:'Gemisch zu mager Bank 2', P0175:'Gemisch zu fett Bank 2',
+  P0300:'Zündaussetzer – mehrere Zylinder', P0301:'Zündaussetzer Zylinder 1', P0302:'Zündaussetzer Zylinder 2', P0303:'Zündaussetzer Zylinder 3',
+  P0304:'Zündaussetzer Zylinder 4', P0305:'Zündaussetzer Zylinder 5', P0306:'Zündaussetzer Zylinder 6',
+  P0316:'Zündaussetzer beim Start (erste 1000 Umdrehungen)', P0325:'Klopfsensor 1 Bank 1 – Stromkreis', P0335:'Kurbelwellensensor – Stromkreis',
+  P0340:'Nockenwellensensor – Stromkreis', P0401:'Abgasrückführung – Durchfluss zu gering', P0420:'Katalysator Bank 1 – Wirkungsgrad zu gering',
+  P0430:'Katalysator Bank 2 – Wirkungsgrad zu gering', P0442:'Tankentlüftung – kleines Leck', P0443:'Tankentlüftungsventil – Stromkreis',
+  P0446:'Tankentlüftung – Belüftungsventil', P0451:'Tankdrucksensor – Bereich/Funktion', P0455:'Tankentlüftung – großes Leck', P0456:'Tankentlüftung – sehr kleines Leck',
+  P0457:'Tankentlüftung – Leck (Tankdeckel lose/fehlt)', P0500:'Geschwindigkeitssignal', P0506:'Leerlaufdrehzahl zu niedrig', P0507:'Leerlaufdrehzahl zu hoch',
+  P0562:'Bordspannung zu niedrig', P0563:'Bordspannung zu hoch', P0603:'Steuergerät – Speicher (KAM)', P0657:'Versorgungsspannung Aktoren',
+  P0700:'Getriebesteuerung meldet Fehler', P0711:'Getriebeöltemperatur – Bereich/Funktion', P0715:'Turbinendrehzahlsensor',
+  P0720:'Abtriebsdrehzahlsensor', P0731:'Getriebe – Übersetzung 1. Gang falsch', P0732:'Getriebe – Übersetzung 2. Gang falsch',
+  P0733:'Getriebe – Übersetzung 3. Gang falsch', P0734:'Getriebe – Übersetzung 4. Gang falsch', P0735:'Getriebe – Übersetzung 5. Gang falsch',
+  P0736:'Getriebe – Übersetzung Rückwärtsgang falsch', P0741:'Wandlerkupplung – Funktion/hängt offen', P0751:'Schaltventil A – Funktion',
+  P1450:'Ford: Tankunterdruck kann nicht abgebaut werden (EVAP, meist Spülventil)', P1000:'Ford: OBD-Prüfzyklus noch nicht abgeschlossen',
+  P2196:'Lambdasonde B1S1 – Signal zu fett', P2198:'Lambdasonde B2S1 – Signal zu fett',
+  U0100:'Keine Kommunikation mit Motorsteuergerät', U0101:'Keine Kommunikation mit Getriebesteuergerät', U0121:'Keine Kommunikation mit ABS-Steuergerät',
+  U0140:'Keine Kommunikation mit Karosserie-Steuergerät (BCM)', U0151:'Keine Kommunikation mit Airbag-Steuergerät', U0155:'Keine Kommunikation mit Kombiinstrument',
+};
+function dtcDesc(code){
+  const c=code.slice(0,5); if (DTC_DESC[c]) return DTC_DESC[c];
+  const t=c[0], d=c[1], g=c[2];
+  const area={P:'Antrieb',C:'Fahrwerk',B:'Karosserie',U:'Netzwerk/Kommunikation'}[t];
+  const maker = d==='1'||d==='3' ? ' (herstellerspezifisch, Ford)' : '';
+  const sub = t==='P' ? ({'0':'Kraftstoff/Luft, Hilfssysteme','1':'Kraftstoff- und Luftmessung','2':'Kraftstoff-/Luftmessung, Einspritzung','3':'Zündung/Zündaussetzer',
+    '4':'Abgasnachbehandlung/Tankentlüftung','5':'Geschwindigkeit/Leerlauf','6':'Steuergerät/Ausgänge','7':'Getriebe','8':'Getriebe','9':'Getriebe','A':'Hybrid'}[g]||'') : '';
+  return `${area}${sub?' – '+sub:''}${maker} · keine genaue Beschreibung hinterlegt`;
+}
+const UDS_BITS = ['aktuell fehlerhaft','in diesem Fahrzyklus aufgetreten','vorläufig','bestätigt/gespeichert','Test seit Löschen nicht abgeschlossen',
+  'seit dem Löschen aufgetreten','Test in diesem Fahrzyklus nicht abgeschlossen','Warnleuchte angefordert'];
+const udsStatusText = b => b==null ? '' : UDS_BITS.filter((_,i)=>b&(1<<i)).join(' · ') + ` (0x${b.toString(16).toUpperCase().padStart(2,'0')})`;
+let DTC_HIST = {};
+try{ DTC_HIST = JSON.parse(localStorage.getItem('explorerDashDtcHist')||'{}') || {}; }catch(e){ DTC_HIST={}; }
+function saveHist(){ try{ localStorage.setItem('explorerDashDtcHist', JSON.stringify(DTC_HIST)); }catch(e){} }
+const FUELSYS = {1:'offener Regelkreis (kalt)',2:'geschlossener Regelkreis',4:'offen (Last/Schub)',8:'offen (Fehler)',16:'geschlossen, Fehler in Sonde'};
+const FF_PIDS = [
+  ['0C','Drehzahl','U/min',(a,b)=>(a*256+b)/4,0], ['0D','Geschwindigkeit','km/h',a=>a,0], ['05','Kühlmittel','°C',a=>a-40,0],
+  ['04','Motorlast','%',a=>a*100/255,0], ['11','Drosselklappe','%',a=>a*100/255,0], ['0F','Ansaugluft','°C',a=>a-40,0],
+  ['0B','Saugrohrdruck','kPa',a=>a,0], ['06','STFT Bank 1','%',a=>(a-128)*100/128,1], ['07','LTFT Bank 1','%',a=>(a-128)*100/128,1],
+  ['08','STFT Bank 2','%',a=>(a-128)*100/128,1], ['09','LTFT Bank 2','%',a=>(a-128)*100/128,1], ['03','Kraftstoffsystem','',a=>FUELSYS[a]||('0x'+a.toString(16)),-1],
+];
+// Mode 02: vom PCM beim Auftreten gespeicherte Betriebsdaten (Frame 0)
+async function readFreezeFrame(){
+  const d = bytesAfter(await elm.send('020200',3000), '420200');
+  if (!d || d.length<2 || (!d[0] && !d[1])) return null;
+  const ff = {dtc: dtcName(d[0],d[1]), v:[]};
+  for (const [pid,name,unit,f,dec] of FF_PIDS){
+    const b = bytesAfter(await elm.send('02'+pid+'00',3000), '42'+pid+'00');
+    if (!b || b.length < f.length) continue;
+    const v=f(...b); ff.v.push([name, dec<0 ? v : fmtNum(v,dec), unit]);
+  }
+  return ff;
+}
+async function ecuCounters(){
+  const r={};
+  const km = bytesAfter(await elm.send('0131'),'4131'); if (km && km.length>=2) r.kmClear = km[0]*256+km[1];
+  const wu = bytesAfter(await elm.send('0130'),'4130'); if (wu && wu.length>=1) r.warmups = wu[0];
+  const mk = bytesAfter(await elm.send('0121'),'4121'); if (mk && mk.length>=2) r.kmMil = mk[0]*256+mk[1];
+  return r;
+}
+async function dtcHistUpdate(entries, polled){
+  const now=Date.now(), seen=new Set(); let changed=false;
+  for (const e of entries){
+    const key=e.mod+' '+e.code; seen.add(key);
+    let h=DTC_HIST[key]; const isNew=!h, back = h && !h.active;
+    if (!h) h = DTC_HIST[key] = {mod:e.mod, hdr:e.h||'7E0', code:e.code, first:now, sessions:0, checks:0, back:0};
+    h.last=now; h.checks++; h.active=true; h.gone=null; h.kinds=e.kinds||null;
+    if (e.status!=null) h.status=e.status;
+    if (h.lastSession!==SESSION){ h.sessions++; h.lastSession=SESSION; }
+    if (isNew || back){
+      const snap = {t:now, speed:state.speed.v, rpm:state.rpm.v, coolant:state.coolant.v, tft:state.tft?.v, vbat:state.vbat.v, prndl:prndlLetter(state.prndl?.v)};
+      if (GPS.pos) snap.gps = {lat:+GPS.pos.lat.toFixed(5), lon:+GPS.pos.lon.toFixed(5), road:GPS.road||''};
+      Object.assign(snap, await ecuCounters());
+      if (isNew) h.snap=snap; else { h.back++; h.backSnap=snap; }
+      if (e.mod==='PCM' && !h.freeze){ const ff=await readFreezeFrame(); if (ff) h.freeze=ff; }
+      log(`${isNew?'NEUER FEHLER':'Fehler wieder aktiv'}: ${key} – ${dtcDesc(e.code)}`);
+      try{ navigator.vibrate?.([200,120,200]); }catch(_){}
+    }
+    changed=true;
+  }
+  for (const [key,h] of Object.entries(DTC_HIST))
+    if (h.active && polled.has(h.mod) && !seen.has(key)){ h.active=false; h.gone=now; changed=true; log(`Fehler nicht mehr gemeldet: ${key}`); }
+  if (changed){ saveHist(); if (!$('dtcPanel').hidden) renderDtcHist(); }
+}
+const fmtDT = t => t ? new Date(t).toLocaleString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}) : '–';
+// Einstufung aus OBD-Modus (03/07/0A) und UDS-Statusbyte (Bit 7 Warnleuchte, 0 aktuell, 3 bestätigt, 2 vorläufig)
+function histStatus(h){
+  if (!h.active) return {txt:'nicht mehr gemeldet', cls:'ok', card:'off'};
+  const k=h.kinds||[], s=h.status??0;
+  if (s&0x80) return {txt:'Warnleuchte an', cls:'crit', card:'crit'};
+  if (s&0x01) return {txt:'aktuell fehlerhaft', cls:'crit', card:'crit'};
+  if (k.includes('bestätigt') || k.includes('dauerhaft')) return {txt:'bestätigt', cls:'crit', card:'crit'};
+  if (s&0x08) return {txt:'bestätigt, derzeit nicht fehlerhaft', cls:'on', card:'on'};
+  if ((s&0x04) || k.includes('vorläufig')) return {txt:'vorläufig', cls:'on', card:'on'};
+  return {txt:'gespeichert', cls:'', card:'on'};
+}
+const statusLines = h => [(h.kinds||[]).length ? 'OBD: '+h.kinds.join(', ') : '', h.status!=null ? 'Statusbits: '+udsStatusText(h.status) : ''].filter(Boolean);
+function renderDtcHist(){
+  const el=$('dtcHist'); if (!el) return;
+  const list = Object.entries(DTC_HIST).sort((a,b)=>(b[1].active-a[1].active) || (b[1].last-a[1].last));
+  if (!list.length){ el.innerHTML='<span class="hint">Noch keine Fehler protokolliert. ✔</span>'; return; }
+  const row=(k,v)=>v==null||v===''?'':`<tr><td>${k}</td><td>${v}</td></tr>`;
+  el.innerHTML = list.map(([key,h])=>{
+    const st=histStatus(h), sn=h.snap||{};
+    const umst = [sn.speed!=null?fmtNum(sn.speed)+' km/h':'', sn.rpm!=null?fmtNum(sn.rpm)+' U/min':'', sn.coolant!=null?'Kühlmittel '+fmtNum(sn.coolant)+' °C':'',
+      sn.vbat!=null?fmtNum(sn.vbat,1)+' V':'', sn.prndl?'Hebel '+sn.prndl:''].filter(Boolean).join(' · ');
+    const ort = sn.gps ? `<a href="https://www.openstreetmap.org/?mlat=${sn.gps.lat}&mlon=${sn.gps.lon}#map=17/${sn.gps.lat}/${sn.gps.lon}" target="_blank" rel="noopener">${sn.gps.road||'Karte'} ↗</a>` : '';
+    const ecu = [sn.kmClear!=null?sn.kmClear+' km':'', sn.warmups!=null?sn.warmups+' Warmläufe':''].filter(Boolean).join(' · ');
+    const ff = h.freeze ? `<details><summary>Freeze Frame – Betriebsdaten beim Auftreten (aus dem Steuergerät)${h.freeze.dtc!==h.code.slice(0,5)?' · ausgelöst von '+h.freeze.dtc:''}</summary><table>${h.freeze.v.map(([n,v,u])=>row(n, v+(u?' '+u:''))).join('')}</table></details>` : '';
+    return `<div class="dcard ${st.card}"><div class="hd"><span class="cd">${h.code}</span><span class="bdg">${h.mod}</span><span class="bdg ${st.cls}">${st.txt}</span></div>
+      <div style="margin-top:4px">${dtcDesc(h.code)}</div><table>
+      ${row('Status', statusLines(h).join('<br>') || (h.active?'aktiv':'–'))}
+      ${row('Erstmals erkannt', fmtDT(h.first))}
+      ${row('Zuletzt gemeldet', fmtDT(h.last))}
+      ${!h.active ? row('Nicht mehr gemeldet seit', fmtDT(h.gone)) : ''}
+      ${row('Auftreten', `in ${h.sessions} Fahrt${h.sessions===1?'':'en'}${h.back?` · ${h.back}× wieder aufgetreten (zuletzt ${fmtDT(h.backSnap?.t)})`:''} · ${h.checks}× abgefragt`)}
+      ${row('Umstände bei Erkennung', umst)}
+      ${row('Ort bei Erkennung', ort)}
+      ${row('Seit Fehlerlöschen (Steuergerät)', ecu)}
+      </table>${ff}</div>`;
+  }).join('');
+}
+function histText(){
+  const L=['Explorer Dash – Fehlerprotokoll', `Erstellt: ${fmtDT(Date.now())}`, ''];
+  for (const [key,h] of Object.entries(DTC_HIST).sort((a,b)=>b[1].last-a[1].last)){
+    const sn=h.snap||{};
+    L.push(`${h.code} · ${h.mod} (${h.hdr}) · ${histStatus(h).txt}`, `  ${dtcDesc(h.code)}`);
+    for (const l of statusLines(h)) L.push('  '+l);
+    L.push(`  Erstmals: ${fmtDT(h.first)} · Zuletzt: ${fmtDT(h.last)}${h.active?'':' · weg seit '+fmtDT(h.gone)}`);
+    L.push(`  Auftreten: ${h.sessions} Fahrt(en), ${h.back} Wiederauftreten, ${h.checks} Abfragen`);
+    L.push(`  Bei Erkennung: ${fmtNum(sn.speed)} km/h · ${fmtNum(sn.rpm)} U/min · Kühlmittel ${fmtNum(sn.coolant)} °C · ${fmtNum(sn.vbat,1)} V${sn.prndl?' · Hebel '+sn.prndl:''}${sn.kmClear!=null?' · '+sn.kmClear+' km seit Löschen':''}`);
+    if (sn.gps) L.push(`  Ort: ${sn.gps.road||''} https://www.openstreetmap.org/?mlat=${sn.gps.lat}&mlon=${sn.gps.lon}`);
+    if (h.freeze) L.push(`  Freeze Frame${h.freeze.dtc!==h.code.slice(0,5)?' (von '+h.freeze.dtc+')':''}: ` + h.freeze.v.map(([n,v,u])=>`${n} ${v}${u?' '+u:''}`).join(' · '));
+    L.push('');
+  }
+  if (L.length===3) L.push('Keine Fehler protokolliert.');
+  return L.join('\n');
+}
+function histMsg(t){ $('histInfo').textContent=t; setTimeout(()=>$('histInfo').textContent='',4000); }
+$('btnHistCopy').onclick = async () => { try{ await navigator.clipboard.writeText(histText()); histMsg('✔ kopiert'); }catch(e){ histMsg('Kopieren nicht möglich – „Bericht teilen“ nutzen'); } };
+$('btnHistShare').onclick = async () => {
+  const txt=histText(), file=new File([txt], `explorer-fehlerprotokoll-${new Date().toISOString().slice(0,10)}.txt`, {type:'text/plain'});
+  try{ if (navigator.canShare?.({files:[file]})) await navigator.share({files:[file], title:'Fehlerprotokoll'}); else if (navigator.share) await navigator.share({title:'Fehlerprotokoll', text:txt}); else histMsg('Teilen nicht verfügbar'); }
+  catch(e){ if (e.name!=='AbortError') histMsg('Teilen fehlgeschlagen'); }
+};
+$('btnHistClear').onclick = () => {
+  if (!Object.keys(DTC_HIST).length) return;
+  if (!confirm('Fehlerprotokoll in der App leeren? (Der Fehlerspeicher im Auto bleibt unverändert.)')) return;
+  DTC_HIST={}; saveHist(); renderDtcHist(); histMsg('Protokoll geleert');
 };
 
 // ---------- CSV-Aufzeichnung -------------------------------------------

@@ -122,3 +122,14 @@ App zweimal schließen und neu öffnen. Hängt ein GitHub-Pages-Deploy, hilft ei
 - Abruf max. 20 s je Server; bei Fehlern Wartezeit 5/10/20/40/60 s statt Dauerabfragen (verhindert Sperre durch Overpass).
 - Wohnstraßen (`highway=residential`) ohne Schild-Tag gelten als **50 innerorts (abgeleitet)**.
 - Log: jeder Limitwechsel und jeder Kartenabruf (mit Dauer) wird protokolliert.
+
+## Fehlerprotokoll (dauerhaft)
+Unter **Fehlercodes** → *Fehlerprotokoll* wird jeder erkannte Fehler gespeichert (localStorage, auch ohne Verbindung einsehbar):
+- Code, Steuergerät, deutsche Beschreibung (häufige Codes hinterlegt, sonst Einordnung nach Bereich), Status
+  (OBD: bestätigt/vorläufig/dauerhaft per Mode 03/07/0A; UDS-Statusbits einzeln aufgeschlüsselt, PCM zusätzlich per `19 02 FF`)
+- erstmals erkannt / zuletzt gemeldet / nicht mehr gemeldet seit (Datum + Uhrzeit = Zeitpunkt der Erkennung durch die App; Ford-Steuergeräte haben keine Uhr)
+- Auftreten: Anzahl Fahrten, Wiederauftreten, Abfragen
+- Umstände bei Erkennung (Tempo, Drehzahl, Kühlmittel, Spannung, Hebel), Ort (GPS, Link auf OpenStreetMap), km/Warmläufe seit Fehlerlöschen
+- **Freeze Frame** (Mode 02) beim PCM: vom Steuergerät beim Auftreten gespeicherte Betriebsdaten
+- Bericht kopieren/teilen (Textdatei), Protokoll leeren (nur App – der Fehlerspeicher im Auto bleibt unverändert)
+- Neuer Fehler: Log-Eintrag „NEUER FEHLER“ und kurze Vibration
