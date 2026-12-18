@@ -502,8 +502,10 @@ class Elm {
     await rx.startNotifications();
     rx.addEventListener('characteristicvaluechanged', e=>this.onData(e.target.value));
     log(`RX ${rx.uuid.slice(4,8)} / TX ${tx.uuid.slice(4,8)}`);
+    this.lastRx = Date.now();
   }
   onData(dv){
+    this.lastRx = Date.now();
     this.buf += this.dec.decode(dv);
     const i = this.buf.indexOf('>');
     if (i>=0){
@@ -758,11 +760,13 @@ async function readSensor(s){
   if (b && b.length>=s.f.length) setVal(s.id, s.f(...b)); else setVal(s.id, null);
 }
 
+let loopGen=0;
 async function pollLoop(){
+  const gen = ++loopGen;
   let cycle=0;
   const fast = SENSORS.filter(s=>s.id && s.fast && !s.gps);
   const slow = SENSORS.filter(s=>s.id && !s.fast && !s.calc && !s.bcm && !s.mode06 && !s.dtc && !s.gps);
-  while (running){
+  while (running && gen===loopGen){
     if (paused){ await sleep(200); continue; }
     busyRead=true;
     for (const s of fast){ if (!running||paused) break; await readSensor(s); }
@@ -779,8 +783,11 @@ const sleep = ms => new Promise(r=>setTimeout(r,ms));
 
 // ---------- Verbindung --------------------------------------------------
 let device=null;
+let userDisconnect=false, reconnecting=false;
 async function connect(){
   if (!navigator.bluetooth){ $('nobt').hidden=false; return; }
+  if (reconnecting){ userDisconnect=true; return; }   // Knopf zeigt „Abbrechen“ während Neuverbindung
+  userDisconnect=false;
   stopDemo();
   try{
     if (!device){
@@ -799,11 +806,51 @@ async function connect(){
     if (device?.gatt.connected) device.gatt.disconnect();
   }
 }
-function disconnect(){ running=false; if (device?.gatt.connected) device.gatt.disconnect(); }
+function disconnect(){ userDisconnect=true; running=false; if (device?.gatt.connected) device.gatt.disconnect(); }
 function onDisconnect(){
-  running=false; status('Verbindung getrennt','err'); log('BLE getrennt');
-  $('btnConnect').textContent='Verbinden'; $('btnDtc').disabled=true;
+  running=false; log('BLE getrennt'+(userDisconnect?' (manuell)':''));
+  $('btnDtc').disabled=true;
+  if (userDisconnect || !device){ status('Verbindung getrennt','err'); $('btnConnect').textContent='Verbinden'; return; }
+  autoReconnect();
 }
+// Verbindung abgerissen (z. B. App im Hintergrund, Display aus, Funkloch am Adapter):
+// selbstständig neu verbinden – Aufzeichnung läuft weiter, Fahrmodus bleibt offen.
+async function autoReconnect(){
+  if (reconnecting) return;
+  reconnecting=true; $('btnConnect').textContent='Abbrechen';
+  for (let n=1; n<=40 && !userDisconnect; n++){
+    if (document.visibilityState!=='visible'){ await sleep(1000); n--; continue; }   // im Hintergrund warten
+    status(`Verbindung verloren – verbinde neu (${n}) …`,'busy');
+    try{
+      elm = new Elm();
+      await elm.connect(device);
+      await initElm();
+      reconnecting=false; running=true; pollLoop();
+      status(`Verbunden · ${device.name||'OBD'}`,'on'); log(`Neu verbunden nach ${n}. Versuch`);
+      $('btnConnect').textContent='Trennen'; $('btnDtc').disabled=false; keepAwake();
+      return;
+    }catch(e){
+      log(`Neuverbindung ${n} fehlgeschlagen: ${e.message}`);
+      try{ if (device.gatt.connected) device.gatt.disconnect(); }catch(_){}
+      await sleep(3000);
+    }
+  }
+  reconnecting=false;
+  status(userDisconnect?'Verbindung getrennt':'Neuverbindung fehlgeschlagen – bitte „Verbinden“ tippen','err');
+  $('btnConnect').textContent='Verbinden';
+}
+// Wächter: kommt länger keine Antwort mehr (Adapter hängt, Seite war eingefroren), Verbindung neu aufbauen
+setInterval(()=>{
+  if (!running || demo || paused || reconnecting || !elm || document.visibilityState!=='visible') return;
+  const idle = Date.now() - (elm.lastRx||0);
+  if (idle > 10000){
+    log(`Wächter: seit ${Math.round(idle/1000)} s keine Antwort – Verbindung wird neu aufgebaut`);
+    running=false;
+    try{ if (device?.gatt.connected) device.gatt.disconnect(); else onDisconnect(); }catch(e){ onDisconnect(); }
+  }
+}, 4000);
+// Sichtbarkeit protokollieren, damit sich Aussetzer im Log nachvollziehen lassen
+document.addEventListener('visibilitychange', ()=>log(document.visibilityState==='visible' ? 'App wieder im Vordergrund' : 'App im Hintergrund / Display aus'));
 $('btnConnect').onclick = () => (running && !demo) ? disconnect() : connect();
 
 // ---------- Fehlercodes -------------------------------------------------
