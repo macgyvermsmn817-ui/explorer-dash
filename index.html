@@ -1114,12 +1114,15 @@ function histStatus(h){
   const k=h.kinds||[], s=h.status??0;
   if (s&0x80) return {txt:'Warnleuchte an', cls:'crit', card:'crit'};
   if (s&0x01) return {txt:'aktuell fehlerhaft', cls:'crit', card:'crit'};
-  if (k.includes('bestätigt') || k.includes('dauerhaft')) return {txt:'bestätigt', cls:'crit', card:'crit'};
+  if (k.includes('bestätigt')) return {txt:'bestätigt', cls:'crit', card:'crit'};
+  // dauerhaft (Mode 0A): war früher bestätigt mit Warnleuchte, ist per Tester nicht löschbar – aktuell aber nicht bestätigt
+  if (k.includes('dauerhaft')) return {txt: (s&0x04)||k.includes('vorläufig') ? 'vorläufig · dauerhaft gespeichert' : 'dauerhaft gespeichert', cls:'on', card:'on'};
   if (s&0x08) return {txt:'bestätigt, derzeit nicht fehlerhaft', cls:'on', card:'on'};
   if ((s&0x04) || k.includes('vorläufig')) return {txt:'vorläufig', cls:'on', card:'on'};
   return {txt:'gespeichert', cls:'', card:'on'};
 }
-const statusLines = h => [(h.kinds||[]).length ? 'OBD: '+h.kinds.join(', ') : '', h.status!=null ? 'Statusbits: '+udsStatusText(h.status) : ''].filter(Boolean);
+const statusLines = h => [(h.kinds||[]).length ? 'OBD: '+h.kinds.join(', ') : '', h.status!=null ? 'Statusbits: '+udsStatusText(h.status) : '',
+  (h.kinds||[]).includes('dauerhaft') ? 'Hinweis: „dauerhaft“ (Mode 0A) heißt, der Fehler war schon einmal bestätigt und hat die Warnleuchte angefordert. Er lässt sich mit keinem Tester löschen und verschwindet erst, wenn das Steuergerät den Selbsttest wieder erfolgreich abschließt.' : ''].filter(Boolean);
 function renderDtcHist(){
   const el=$('dtcHist'); if (!el) return;
   const list = Object.entries(DTC_HIST).sort((a,b)=>(b[1].active-a[1].active) || (b[1].last-a[1].last));
