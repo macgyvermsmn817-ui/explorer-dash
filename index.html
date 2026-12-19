@@ -1085,12 +1085,20 @@ async function ecuCounters(){
 }
 async function dtcHistUpdate(entries, polled){
   const now=Date.now(), seen=new Set(); let changed=false;
+  const ecuNow = entries.some(e=>e.mod==='PCM') ? Object.assign({t:now}, await ecuCounters()) : null;
   for (const e of entries){
     const key=e.mod+' '+e.code; seen.add(key);
     let h=DTC_HIST[key]; const isNew=!h, back = h && !h.active;
     if (!h) h = DTC_HIST[key] = {mod:e.mod, hdr:e.h||'7E0', code:e.code, first:now, sessions:0, checks:0, back:0};
     h.last=now; h.checks++; h.active=true; h.gone=null; h.kinds=e.kinds||null;
     if (e.status!=null) h.status=e.status;
+    if (e.mod==='PCM' && ecuNow) h.ecuNow=ecuNow;
+    if ((e.status??0)&0x80 && !h.milSnap){
+      const ms = Object.assign({t:now}, ecuNow||await ecuCounters());
+      if (GPS.pos) ms.gps = {lat:+GPS.pos.lat.toFixed(5), lon:+GPS.pos.lon.toFixed(5), road:GPS.road||''};
+      h.milSnap=ms; log(`WARNLEUCHTE AN: ${key} – ${dtcDesc(e.code)}${ms.kmMil!=null?' · '+ms.kmMil+' km mit Warnleuchte laut Steuergerät':''}`);
+      try{ navigator.vibrate?.([400,150,400]); }catch(_){}
+    }
     if (h.lastSession!==SESSION){ h.sessions++; h.lastSession=SESSION; }
     if (isNew || back){
       const snap = {t:now, speed:state.speed.v, rpm:state.rpm.v, coolant:state.coolant.v, tft:state.tft?.v, vbat:state.vbat.v, prndl:prndlLetter(state.prndl?.v)};
@@ -1133,7 +1141,11 @@ function renderDtcHist(){
     const umst = [sn.speed!=null?fmtNum(sn.speed)+' km/h':'', sn.rpm!=null?fmtNum(sn.rpm)+' U/min':'', sn.coolant!=null?'Kühlmittel '+fmtNum(sn.coolant)+' °C':'',
       sn.vbat!=null?fmtNum(sn.vbat,1)+' V':'', sn.prndl?'Hebel '+sn.prndl:''].filter(Boolean).join(' · ');
     const ort = sn.gps ? `<a href="https://www.openstreetmap.org/?mlat=${sn.gps.lat}&mlon=${sn.gps.lon}#map=17/${sn.gps.lat}/${sn.gps.lon}" target="_blank" rel="noopener">${sn.gps.road||'Karte'} ↗</a>` : '';
-    const ecu = [sn.kmClear!=null?sn.kmClear+' km':'', sn.warmups!=null?sn.warmups+' Warmläufe':''].filter(Boolean).join(' · ');
+    const cnt = c => c ? [c.kmClear!=null?c.kmClear+' km':'', c.warmups!=null?c.warmups+' Warmläufe':''].filter(Boolean).join(' · ') : '';
+    const ecu = cnt(sn), en=h.ecuNow, ms=h.milSnap;
+    const ecuTxt = en && cnt(en) && cnt(en)!==ecu ? `bei Erkennung: ${ecu||'–'}<br>aktuell: ${cnt(en)} (Stand ${fmtDT(en.t)})` : ecu;
+    const milTxt = ms ? `erstmals gesehen ${fmtDT(ms.t)}${ms.kmClear!=null?' · bei '+ms.kmClear+' km seit Löschen':''}${ms.gps?` · <a href="https://www.openstreetmap.org/?mlat=${ms.gps.lat}&mlon=${ms.gps.lon}#map=17/${ms.gps.lat}/${ms.gps.lon}" target="_blank" rel="noopener">${ms.gps.road||'Karte'} ↗</a>`:''}` : '';
+    const kmMil = (en?.kmMil ?? ms?.kmMil);
     const ff = h.freeze ? `<details><summary>Freeze Frame – Betriebsdaten beim Auftreten (aus dem Steuergerät)${h.freeze.dtc!==h.code.slice(0,5)?' · ausgelöst von '+h.freeze.dtc:''}</summary><table>${h.freeze.v.map(([n,v,u])=>row(n, v+(u?' '+u:''))).join('')}</table></details>` : '';
     return `<div class="dcard ${st.card}"><div class="hd"><span class="cd">${h.code}</span><span class="bdg">${h.mod}</span><span class="bdg ${st.cls}">${st.txt}</span></div>
       <div style="margin-top:4px">${dtcDesc(h.code)}</div><table>
@@ -1144,7 +1156,9 @@ function renderDtcHist(){
       ${row('Auftreten', `in ${h.sessions} Fahrt${h.sessions===1?'':'en'}${h.back?` · ${h.back}× wieder aufgetreten (zuletzt ${fmtDT(h.backSnap?.t)})`:''} · ${h.checks}× abgefragt`)}
       ${row('Umstände bei Erkennung', umst)}
       ${row('Ort bei Erkennung', ort)}
-      ${row('Seit Fehlerlöschen (Steuergerät)', ecu)}
+      ${row('Warnleuchte', milTxt)}
+      ${row('Gefahren mit Warnleuchte (Steuergerät)', kmMil ? kmMil+' km' : '')}
+      ${row('Seit Fehlerlöschen (Steuergerät)', ecuTxt)}
       </table>${ff}</div>`;
   }).join('');
 }
@@ -1158,6 +1172,8 @@ function histText(){
     L.push(`  Auftreten: ${h.sessions} Fahrt(en), ${h.back} Wiederauftreten, ${h.checks} Abfragen`);
     L.push(`  Bei Erkennung: ${fmtNum(sn.speed)} km/h · ${fmtNum(sn.rpm)} U/min · Kühlmittel ${fmtNum(sn.coolant)} °C · ${fmtNum(sn.vbat,1)} V${sn.prndl?' · Hebel '+sn.prndl:''}${sn.kmClear!=null?' · '+sn.kmClear+' km seit Löschen':''}`);
     if (sn.gps) L.push(`  Ort: ${sn.gps.road||''} https://www.openstreetmap.org/?mlat=${sn.gps.lat}&mlon=${sn.gps.lon}`);
+    if (h.milSnap){ const m=h.milSnap; L.push(`  Warnleuchte erstmals gesehen: ${fmtDT(m.t)}${m.kmClear!=null?' · '+m.kmClear+' km seit Löschen':''}${m.gps?' · '+(m.gps.road||'')+' https://www.openstreetmap.org/?mlat='+m.gps.lat+'&mlon='+m.gps.lon:''}`); }
+    if (h.ecuNow){ const c=h.ecuNow; L.push(`  Steuergerät aktuell (${fmtDT(c.t)}): ${c.kmClear??'–'} km / ${c.warmups??'–'} Warmläufe seit Löschen${c.kmMil?' · '+c.kmMil+' km mit Warnleuchte':''}`); }
     if (h.freeze) L.push(`  Freeze Frame${h.freeze.dtc!==h.code.slice(0,5)?' (von '+h.freeze.dtc+')':''}: ` + h.freeze.v.map(([n,v,u])=>`${n} ${v}${u?' '+u:''}`).join(' · '));
     L.push('');
   }
