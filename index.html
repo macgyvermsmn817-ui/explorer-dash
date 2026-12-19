@@ -54,6 +54,11 @@
   .bdg.on{color:var(--warn);border-color:var(--warn)} .bdg.crit{color:var(--crit);border-color:var(--crit)} .bdg.ok{color:var(--ok);border-color:var(--ok)}
   .dcard table{width:100%;border-collapse:collapse;margin-top:6px;font-size:13px}
   .dcard td{padding:3px 0;vertical-align:top;border-top:1px solid #1e2834} .dcard td:first-child{color:var(--muted);width:42%;padding-right:8px}
+  .wtbl{width:100%;border-collapse:collapse;font:12px ui-monospace,Menlo,monospace}
+  .wtbl th,.wtbl td{padding:3px 6px;border-bottom:1px solid #1e2834;text-align:left;white-space:nowrap}
+  .wtbl th{color:var(--muted);font-weight:600;position:sticky;top:0;background:var(--card)}
+  .wtbl tr.chg td{color:var(--warn)} .wtbl tr.hot td{background:rgba(255,149,0,.2)}
+  #watchMarks button{padding:6px 10px;font-size:13px}
   .dcard a{color:var(--accent)} .dcard details{margin-top:6px;font-size:13px} .dcard summary{color:var(--accent);cursor:pointer}
   .hint{font-size:13px;color:var(--muted);line-height:1.45}
   .hint code{color:var(--fg)}
@@ -274,6 +279,29 @@
   <div class="bar" style="margin-top:10px"><i id="scanProg"></i></div>
   <div id="scanStatus" class="hint" style="margin-top:6px"></div>
   <pre id="scanOut" style="margin-top:8px"></pre>
+
+  <h2 style="margin-top:18px">Beobachten</h2>
+  <div class="hint">Liest die beim Scan gefundenen Werte <b>fortlaufend</b> (alle paar Sekunden) und hebt hervor, was sich ändert.
+    So lässt sich herausfinden, was ein Wert bedeutet: z. B. im Stand das Lenkrad drehen, langsam rollen oder Gas geben.
+    Mit den Markierungs-Knöpfen hältst du den Moment fest. <b>Nur lesen</b> – die Anzeigen stehen währenddessen still.</div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center">
+    <select id="watchSet" style="padding:8px;border-radius:8px;background:#141b24;color:inherit;border:1px solid #2a3542">
+      <option value="chassis">Werte aus Fahrwerk-Scan</option>
+      <option value="std">Werte aus Motor-/Getriebe-Scan</option>
+    </select>
+    <button id="btnWatch" class="primary">Beobachten starten</button>
+    <label class="hint" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="watchOnlyChg"> nur veränderliche Werte</label>
+  </div>
+  <div id="watchMarks" style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+    <button data-m="Lenkrad Mitte">● Lenkrad Mitte</button><button data-m="Lenkrad voll links">● Lenkrad links</button>
+    <button data-m="Lenkrad voll rechts">● Lenkrad rechts</button><button data-m="Rollen">● Rollen</button>
+    <button data-m="Gas im Stand">● Gas im Stand</button><button data-m="">● Markierung …</button>
+  </div>
+  <div id="watchStatus" class="hint" style="margin-top:6px"></div>
+  <div style="overflow:auto;margin-top:6px;max-height:60vh"><table id="watchTbl" class="wtbl"></table></div>
+  <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+    <button id="btnWatchCopy" disabled>Ergebnis kopieren</button><button id="btnWatchShare" disabled>Teilen</button>
+  </div>
 </section>
 
 <section id="logPanel" class="panel" hidden>
@@ -1263,10 +1291,111 @@ async function fordScan(){
   $('btnScan').textContent='Ford-Scan starten';
   $('scanStatus').textContent = scanAbort ? 'Abgebrochen.' : `Fertig: ${hits} Werte gefunden. Bitte „Ergebnis kopieren“ und in den Chat einfügen.`;
   scanReport = out.join('\n');
-  try{ localStorage.setItem('explorerDashScan', scanReport); }catch(e){}
+  try{ localStorage.setItem('explorerDashScan', scanReport); localStorage.setItem('explorerDashScan_'+(chassis?'chassis':'std'), scanReport); }catch(e){}
   $('btnScanCopy').disabled=false; $('btnScanShare').disabled=!navigator.share;
 }
 $('btnScan').onclick = fordScan;
+
+// ---------- Beobachten: gefundene Werte fortlaufend lesen ------------------
+function scanText(set){
+  try{
+    const t = localStorage.getItem('explorerDashScan_'+set); if (t) return t;
+    const last = localStorage.getItem('explorerDashScan') || '';   // ältere Version: nur ein Speicherplatz
+    return (/\(Fahrwerk\)/.test(last.split('\n')[0]) ? 'chassis' : 'std') === set ? last : '';
+  }catch(e){ return ''; }
+}
+function parseScan(txt){
+  const items=[]; let mod=null, h=null;
+  for (const l of txt.split('\n')){
+    const m = l.match(/^== (.+) · ([0-9A-F]{3}) ==$/); if (m){ mod=m[1]; h=m[2]; continue; }
+    const d = l.match(/^\s+22 ([0-9A-F]{4}) →/); if (d && h) items.push({mod, h, did:d[1], key:h+':'+d[1]});
+  }
+  return items;
+}
+let watching=false, W=null;
+const wNum = b => b.length && b.length<=4 ? b.reduce((n,x)=>n*256+x,0) : null;
+// 2-Byte-Werte über 32767 zusätzlich mit Vorzeichen zeigen (Lenkwinkel, Querbeschleunigung o. Ä.)
+const wFmt = (i,n) => n==null ? '' : (i.len===2 && n>32767) ? `${n} (${n-65536})` : String(n);
+async function watchToggle(){
+  if (watching){ watching=false; $('watchStatus').textContent='Wird beendet …'; return; }
+  if (scanning){ $('watchStatus').textContent='Bitte erst den laufenden Scan abwarten.'; return; }
+  if (!elm || demo || !running){ $('watchStatus').textContent='Bitte zuerst mit dem Adapter verbinden (nicht im Demo-Modus).'; return; }
+  const set=$('watchSet').value, items=parseScan(scanText(set));
+  if (!items.length){ $('watchStatus').textContent=`Keine Werte gefunden – bitte zuerst den ${set==='chassis'?'Fahrwerk':'Motor-/Getriebe'}-Scan durchführen.`; return; }
+  W = {set, start:Date.now(), round:0, marks:[], items:items.map(i=>({...i, cur:null, num:null, first:null, min:null, max:null, chg:0, lastChg:-1})), speed:null, rpm:null};
+  watching=true; paused=true;
+  for (let t=0; busyRead && t<50; t++) await sleep(100);
+  $('btnWatch').textContent='Beobachten stoppen'; $('btnWatchCopy').disabled=true; $('btnWatchShare').disabled=true;
+  log(`Beobachten gestartet: ${W.items.length} Werte (${set})`);
+  const groups = [...new Set(W.items.map(i=>i.h))];
+  try{
+    while (watching && running){
+      const t0=Date.now(); W.round++;
+      await elm.send('ATSH7E0');
+      const sp = bytesAfter(await elm.send('010D'),'410D'); W.speed = sp&&sp.length ? sp[0] : null;
+      const rp = bytesAfter(await elm.send('010C'),'410C'); W.rpm = rp&&rp.length>=2 ? (rp[0]*256+rp[1])/4 : null;
+      for (const h of groups){
+        if (!watching) break;
+        if (h!=='7E0') await elm.send('ATSH'+h);
+        for (const it of W.items.filter(i=>i.h===h)){
+          if (!watching) break;
+          const b = bytesAfter(await elm.send('22'+it.did, 800), '62'+it.did);
+          if (!b || !b.length) continue;
+          const hx = hex2(b), n = wNum(b);
+          if (it.cur!=null && hx!==it.cur){ it.chg++; it.lastChg=W.round; }
+          if (it.first==null) it.first=hx;
+          it.cur=hx; it.num=n; it.len=b.length;
+          if (n!=null){ it.min = it.min==null ? n : Math.min(it.min,n); it.max = it.max==null ? n : Math.max(it.max,n); }
+        }
+        if (h!=='7E0') await elm.send('ATSH7E0');
+      }
+      W.dur = (Date.now()-t0)/1000;
+      renderWatch();
+    }
+  }catch(e){ log('Beobachten: Fehler '+e.message); }
+  try{ await elm.send('ATSH7E0'); }catch(e){}
+  watching=false; paused=false;
+  $('btnWatch').textContent='Beobachten starten'; $('btnWatchCopy').disabled=false; $('btnWatchShare').disabled=!navigator.share;
+  const n=W.items.filter(i=>i.chg).length;
+  $('watchStatus').textContent=`Beendet nach ${W.round} Durchläufen · ${n} Werte haben sich verändert · ${W.marks.length} Markierungen. Bitte „Ergebnis kopieren“ und in den Chat einfügen.`;
+  log(`Beobachten beendet: ${W.round} Durchläufe, ${n} veränderliche Werte`);
+  renderWatch();
+}
+function renderWatch(){
+  if (!W) return;
+  const only=$('watchOnlyChg').checked, marks=W.marks.slice(-4);
+  const list = W.items.filter(i=>i.cur!=null && (!only || i.chg)).sort((a,b)=>(b.chg>0)-(a.chg>0) || b.lastChg-a.lastChg);
+  const sec = Math.round((Date.now()-W.start)/1000);
+  if (watching) $('watchStatus').textContent = `Läuft · Durchlauf ${W.round} (${(W.dur||0).toFixed(1).replace('.',',')} s) · ${sec} s · Tempo ${W.speed??'–'} km/h · Drehzahl ${W.rpm!=null?Math.round(W.rpm):'–'} · ${W.items.filter(i=>i.chg).length} Werte verändert`;
+  $('watchTbl').innerHTML = `<tr><th>Gerät</th><th>Kennung</th><th>aktuell</th><th>dez</th><th>min–max</th><th>Δ</th>${marks.map(m=>`<th title="${m.label}">${m.label.slice(0,14)}</th>`).join('')}</tr>` +
+    list.map(i=>`<tr class="${i.lastChg===W.round?'hot ':''}${i.chg?'chg':''}"><td>${i.h}</td><td>22 ${i.did}</td><td>${i.cur}</td><td>${wFmt(i,i.num)}</td>`+
+      `<td>${i.min!=null&&i.min!==i.max?wFmt(i,i.min)+' – '+wFmt(i,i.max):''}</td><td>${i.chg||''}</td>${marks.map(m=>`<td>${typeof m.v[i.key]==='number'?wFmt(i,m.v[i.key]):(m.v[i.key]??'')}</td>`).join('')}</tr>`).join('') +
+    (list.length ? '' : `<tr><td colspan="6" class="hint">${only?'Noch keine Änderungen – jetzt Lenkrad drehen, rollen oder Gas geben.':'Erster Durchlauf läuft …'}</td></tr>`);
+}
+$('btnWatch').onclick = watchToggle;
+$('watchOnlyChg').onchange = renderWatch;
+$('watchMarks').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+  if (!W || !watching){ $('watchStatus').textContent='Markierungen gehen nur während des Beobachtens.'; return; }
+  let label=b.dataset.m; if (!label){ label=prompt('Bezeichnung der Markierung:','')||''; if (!label) return; }
+  const v={}; for (const i of W.items) if (i.cur!=null) v[i.key] = i.num ?? i.cur;
+  W.marks.push({label, t:Date.now(), speed:W.speed, rpm:W.rpm, v});
+  log(`Beobachten: Markierung „${label}“ (Tempo ${W.speed??'–'}, Drehzahl ${W.rpm!=null?Math.round(W.rpm):'–'})`);
+  renderWatch();
+});
+function watchText(){
+  if (!W) return '';
+  const L=[`Beobachten · Explorer Dash · ${new Date(W.start).toLocaleString('de-DE')}`, `Quelle: ${W.set==='chassis'?'Fahrwerk-Scan':'Motor-/Getriebe-Scan'} · ${W.items.length} Werte · ${W.round} Durchläufe · Dauer ${Math.round((Date.now()-W.start)/1000)} s`, ''];
+  if (W.marks.length){ L.push('Markierungen:'); W.marks.forEach((m,k)=>L.push(`  M${k+1} ${new Date(m.t).toLocaleTimeString('de-DE')} „${m.label}“ · Tempo ${m.speed??'–'} · Drehzahl ${m.rpm!=null?Math.round(m.rpm):'–'}`)); L.push(''); }
+  const chg = W.items.filter(i=>i.chg), still = W.items.filter(i=>!i.chg && i.cur!=null);
+  L.push(`== Veränderliche Werte (${chg.length}) ==`);
+  for (const i of chg) L.push(`  ${i.h} 22 ${i.did} · ${i.mod} · min ${wFmt(i,i.min)} max ${wFmt(i,i.max)} · ${i.chg} Änderungen · zuletzt ${i.cur}` +
+    (W.marks.length ? ' · ' + W.marks.map((m,k)=>`M${k+1}=${typeof m.v[i.key]==='number'?wFmt(i,m.v[i.key]):(m.v[i.key]??'–')}`).join(' ') : ''));
+  L.push('', `== Unverändert (${still.length}) ==`);
+  L.push('  ' + still.map(i=>`${i.h}:${i.did}=${i.cur}`).join(' · '));
+  return L.join('\n');
+}
+$('btnWatchCopy').onclick = async () => { try{ await navigator.clipboard.writeText(watchText()); $('watchStatus').textContent='In die Zwischenablage kopiert ✔'; }catch(e){ $('watchStatus').textContent='Kopieren nicht möglich – bitte „Teilen“ nutzen.'; } };
+$('btnWatchShare').onclick = () => navigator.share?.({title:'Explorer Dash – Beobachten', text:watchText()}).catch(()=>{});
 $('btnScanCopy').onclick = async () => {
   try{ await navigator.clipboard.writeText(scanReport); $('scanStatus').textContent='In die Zwischenablage kopiert ✔'; }
   catch(e){ $('scanStatus').textContent='Kopieren nicht möglich – bitte Text markieren oder „Teilen“ nutzen.'; }

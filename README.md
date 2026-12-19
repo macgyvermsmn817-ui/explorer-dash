@@ -133,3 +133,12 @@ Unter **Fehlercodes** → *Fehlerprotokoll* wird jeder erkannte Fehler gespeiche
 - **Freeze Frame** (Mode 02) beim PCM: vom Steuergerät beim Auftreten gespeicherte Betriebsdaten
 - Bericht kopieren/teilen (Textdatei), Protokoll leeren (nur App – der Fehlerspeicher im Auto bleibt unverändert)
 - Neuer Fehler: Log-Eintrag „NEUER FEHLER“ und kurze Vibration
+
+## Beobachten (Werte entschlüsseln)
+Ford-Scan-Bereich → *Beobachten*: liest die beim letzten Scan gefundenen Kennungen fortlaufend (Fahrwerk- oder Motor-/Getriebe-Scan,
+beide werden getrennt gespeichert) und hebt Änderungen hervor (min/max, Anzahl, 2-Byte-Werte zusätzlich mit Vorzeichen).
+Markierungs-Knöpfe (Lenkrad Mitte/links/rechts, Rollen, Gas im Stand, frei) halten Momentaufnahmen fest.
+Ergebnis kopieren/teilen → im Chat auswerten. Nur lesend; normale Anzeigen pausieren währenddessen.
+
+Fahrwerk-Scan 19.12.2026 (Stand, P, Leerlauf 617): ABS 760 antwortet (20 Kennungen, fast alle 0 im Stand), AWD 703 keine Antwort,
+PSCM 730 / SCCM 724 je 1 Kennung, PCM 22 0308 = 600 (vermutl. Soll-Leerlauf), ABS 22 DD01 = FF FF FF (kein km-Stand).
