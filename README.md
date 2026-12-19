@@ -97,9 +97,9 @@ grün im Toleranzband, orange darüber, rot ab Limit + 21 km/h. Cockpit zeigt ei
 ## Ford-Werte – Stand der Entschlüsselung
 | Steuergerät | Kennung | Bedeutung | Status |
 |---|---|---|---|
-| PCM 7E0 | 22 1E18 (letztes Byte) | Wählhebel: 06 = P, 0C = R, 05 = N, 09 = D, sonst M | bestätigt (M-Code noch nicht notiert) |
+| PCM 7E0 | 22 1E18 (letztes Byte) | Wählhebel: 06 = P, 0C = R, 05 = N, 09 = D | bestätigt; 0D = Zwischencode beim Umlegen D→P (wird ignoriert, unbekannte Codes erst nach 3 gleichen Lesungen) |
 | PCM 7E0 | 22 1E04 | Statusbits: 0x02 = Start erlaubt (P/N), 0x20 = Fahrstufe eingelegt (R/D) | bestätigt, in der App nicht genutzt |
-| PCM 7E0 | 22 1E12 | vermutlich aktueller Gang | unbestätigt (`GEAR_CONFIRMED=false`, Anzeige „?“) |
+| PCM 7E0 | 22 1E12 | aktueller Gang (1–6) | **bestätigt** 19.12.2026 (D: 1→5 beim Beschleunigen, zurück beim Bremsen) |
 | PCM 7E0 | 22 1E1C | Getriebeöltemperatur, 16 Bit / 16 = °C | bestätigt |
 | PCM 7E0 | 22 1E33 / 1E36 | 379 bei Vorwärts- bzw. Rückwärtskupplung | beobachtet |
 | PCM 7E0 | 22 1E2A | unklar (keine Turbinendrehzahl) | offen |
@@ -142,3 +142,10 @@ Ergebnis kopieren/teilen → im Chat auswerten. Nur lesend; normale Anzeigen pau
 
 Fahrwerk-Scan 19.12.2026 (Stand, P, Leerlauf 617): ABS 760 antwortet (20 Kennungen, fast alle 0 im Stand), AWD 703 keine Antwort,
 PSCM 730 / SCCM 724 je 1 Kennung, PCM 22 0308 = 600 (vermutl. Soll-Leerlauf), ABS 22 DD01 = FF FF FF (kein km-Stand).
+
+## Zündung aus / Ruhemodus (19.12.2026)
+- Kommt ca. 3 s keine Drehzahl mehr, pausiert die App die volle Abfrage (weckt sonst ständig Steuergeräte → Batterie).
+- BLE bleibt verbunden; alle 10 s Batteriespannung am Adapter (ATRV, ohne CAN-Verkehr) + Prüfung auf Zündung an → automatischer Neustart.
+- Nach 10 Min. ohne Zündung: Verbindung wird beendet. Verbinden bei ausgeschalteter Zündung führt direkt in diesen Wartemodus.
+- Fehlerprotokoll: antwortet das PCM nicht (Zündung aus), werden PCM-Fehler nicht mehr fälschlich als „nicht mehr gemeldet“ markiert.
+- Kartenabruf: dritter Overpass-Server (private.coffee) als Ausweichserver.
