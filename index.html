@@ -579,7 +579,9 @@ class Elm {
       this.buf='';
       const timer = setTimeout(()=>{ this.waiter=null; log(`→ ${cmd}  ⨯ TIMEOUT`); resolve('TIMEOUT'); }, timeout);
       this.waiter = r => { clearTimeout(timer); const clean=r.replace(/\r/g,'\n').replace(/\n+/g,'\n').trim(); log(`→ ${cmd}  ← ${clean.replace(/\n/g,' | ')}`);
-        if (cmd==='010C'){ if (/NO DATA|UNABLE TO CONNECT/.test(clean)) noDataStreak++; else if (/^410C/.test(clean)) noDataStreak=0; }   // nur Drehzahl: kommt bei laufendem Motor immer
+        if (cmd==='010C'){ if (/NO DATA|UNABLE TO CONNECT/.test(clean)) noDataStreak++; else if (/^410C/.test(clean)) noDataStreak=0; }
+        if (/^01/.test(cmd) && /NO DATA/.test(clean)) lastNoDataAt=Date.now();
+        if (cmd==='ATRV'){ const v=parseFloat(clean); if (!isNaN(v)) lastVolt=v; }   // nur Drehzahl: kommt bei laufendem Motor immer
         resolve(clean); };
       try { await this.write(cmd+'\r'); } catch(e){ clearTimeout(timer); this.waiter=null; log(`→ ${cmd}  ⨯ ${e.message}`); resolve('ERROR'); }
     }));
@@ -727,7 +729,7 @@ async function readBcm(){
 // die aktuell oder in diesem Fahrzyklus auftreten bzw. vorläufig sind – reine Alt-Einträge nur im Log.
 // Einmal gesehene Fehler bleiben bis zum Trennen stehen (auch wenn ein vorläufiger Fehler wieder verschwindet).
 const UDS_MODS = [['ABS','760'],['Airbag','737'],['Lenkung','730'],['BCM','726'],['Einparkhilfe','736']];
-let faultMods=[], milSeen=false, faultProbe=[], faultRep={}, faultTime=''; const faultSeen=new Map();
+let faultCalls=0, faultMods=[], milSeen=false, faultProbe=[], faultRep={}, faultTime=''; const faultSeen=new Map();
 const SEV = {'':0, warn:1, crit:2};
 const dtcName = (a,b) => 'PCBU'[a>>6] + ((a>>4)&3) + (a&15).toString(16).toUpperCase() + b.toString(16).toUpperCase().padStart(2,'0');
 function noteFault(key, sev){ if (!faultSeen.has(key) || SEV[sev]>SEV[faultSeen.get(key)]) faultSeen.set(key, sev); }
@@ -751,8 +753,12 @@ async function readFaults(probe=false){
     for (const [c,k] of Object.entries(pcm)) hEnt.push({mod:'PCM', code:c, kinds:k, status:stat[c] ?? null});
   }
   if (mil) milSeen=true;
-  // weitere Steuergeräte
-  const list = probe ? UDS_MODS : faultMods;
+  // weitere Steuergeräte – die beim Verbinden fehlenden alle 4 Abfragen erneut anklopfen
+  // (z. B. ABS/Airbag sind kurz nach Zündung an manchmal noch nicht bereit)
+  faultCalls++;
+  const reprobe = !probe && faultCalls%4===0 && faultMods.length < UDS_MODS.length;
+  const list = probe ? UDS_MODS : reprobe ? UDS_MODS : faultMods;
+  const addMod = (name,h) => { if (!faultMods.some(m=>m[1]===h)){ faultMods.push([name,h]); if (reprobe) log(`Fehlerspeicher: ${name} (${h}) antwortet jetzt – wird mit überwacht`); } };
   let hist=0;
   for (const [name,h] of list){
     await elm.send('ATSH'+h);
@@ -760,14 +766,14 @@ async function readFaults(probe=false){
     const r = await elm.send('19028F', probe?3000:4000);
     const u = udsParse(r, '5902');
     if (u.err){
-      if (probe) faultMods.push([name,h]);
+      if (probe||reprobe) addMod(name,h);
       faultRep[name] = {h, act:[], old:[], bad:u.err, raw:r.replace(/\n/g,' | ').slice(0,900)};
       log(`Fehlerspeicher ${name}: Antwort unplausibel (${u.err}) – nicht gezählt. Roh: ${r.replace(/\n/g,' | ')}`);
       continue;
     }
     const b = u.bytes;
-    if (!b){ if (probe){ const t=/7F19/.test(r.replace(/\s/g,''))?'Dienst nicht unterstützt':'keine Antwort'; faultProbe.push(`${name} (${h}): ${t}`); log(`Fehlerspeicher ${name} (${h}): ${t}`); } continue; }
-    if (probe) faultMods.push([name,h]);
+    if (!b){ if (probe && !reprobe){ const t=/7F19/.test(r.replace(/\s/g,''))?'Dienst nicht unterstützt':'keine Antwort'; faultProbe.push(`${name} (${h}): ${t}`); log(`Fehlerspeicher ${name} (${h}): ${t}`); } continue; }
+    if (probe||reprobe) addMod(name,h);
     polled.add(name);
     const act=[], old=[];
     for (let i=1;i+3<b.length;i+=4){
@@ -860,7 +866,7 @@ async function pollLoop(){
 // Antwortet das Motorsteuergerät nicht mehr (Motor/Zündung aus), stoppt die volle Abfrage – sonst werden Steuergeräte
 // (z. B. BCM) ständig geweckt und die Batterie belastet. Die BLE-Verbindung bleibt; alle 10 s wird geprüft, ob die
 // Zündung wieder an ist, und die Batteriespannung am Adapter gemessen (weckt keinen CAN-Bus). Nach 10 Min. Trennung.
-let noDataStreak=0, ignOff=false;
+let noDataStreak=0, ignOff=false, lastNoDataAt=0, lastVolt=null;
 async function waitIgnition(){
   if (ignOff) return;
   ignOff=true; running=false; noDataStreak=0;
@@ -923,16 +929,22 @@ function disconnect(){ userDisconnect=true; ignOff=false; running=false; if (dev
 function onDisconnect(){
   running=false; log('BLE getrennt'+(userDisconnect?' (manuell)':''));
   if (userDisconnect || !device){ status('Verbindung getrennt','err'); $('btnConnect').textContent='Verbinden'; return; }
-  autoReconnect();
+  // Abgerissen kurz nach „Motor aus“ (keine Daten mehr / Spannung unter 12,8 V)? Dann hat sich der Adapter schlafen gelegt –
+  // ruhig im Abstand von 15 s weiterprobieren (bis 30 Min.), statt zu melden, dass etwas kaputt ist.
+  const carOff = ignOff || Date.now()-lastNoDataAt < 60000 || (lastVolt!=null && lastVolt < 12.8);
+  if (carOff) log(`Auto abgestellt (zuletzt ${lastVolt!=null?String(lastVolt).replace('.',',')+' V':'keine Daten'}) – Adapter im Ruhezustand, verbinde beim nächsten Start neu`);
+  ignOff=false;
+  autoReconnect(carOff);
 }
 // Verbindung abgerissen (z. B. App im Hintergrund, Display aus, Funkloch am Adapter):
 // selbstständig neu verbinden – Aufzeichnung läuft weiter, Fahrmodus bleibt offen.
-async function autoReconnect(){
+async function autoReconnect(carOff=false){
   if (reconnecting) return;
   reconnecting=true; $('btnConnect').textContent='Abbrechen';
-  for (let n=1; n<=40 && !userDisconnect; n++){
+  const maxN = carOff ? 120 : 40, pause = carOff ? 15000 : 3000;   // Auto aus: 120 × 15 s = 30 Min.
+  for (let n=1; n<=maxN && !userDisconnect; n++){
     if (document.visibilityState!=='visible'){ await sleep(1000); n--; continue; }   // im Hintergrund warten
-    status(`Verbindung verloren – verbinde neu (${n}) …`,'busy');
+    status(carOff ? `Auto aus – Adapter schläft · verbinde automatisch beim Motorstart` : `Verbindung verloren – verbinde neu (${n}) …`, 'busy');
     try{
       elm = new Elm();
       await elm.connect(device);
@@ -942,11 +954,11 @@ async function autoReconnect(){
       $('btnConnect').textContent='Trennen'; keepAwake();
       return;
     }catch(e){
-      log(`Neuverbindung ${n} fehlgeschlagen: ${e.message}`);
+      if (!carOff || n%10===1) log(`Neuverbindung ${n} fehlgeschlagen: ${e.message}`);
       // Adapter erreichbar, aber Auto aus: nicht ständig neu verbinden, sondern ruhig auf Motorstart warten
       if (/antwortet nicht/.test(e.message) && device.gatt.connected){ reconnecting=false; $('btnConnect').textContent='Trennen'; waitIgnition(); return; }
       try{ if (device.gatt.connected) device.gatt.disconnect(); }catch(_){}
-      await sleep(3000);
+      await sleep(pause);
     }
   }
   reconnecting=false;
@@ -1640,7 +1652,7 @@ let cfg = loadCfg(), editing=false;
 // passenden Straße zu (Abstand + Fahrtrichtung) und liest deren Tempolimit. Kein Blitzer-Bezug.
 const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.private.coffee/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
 const GPS = {on:false, watch:null, pos:null, heading:null, last:null, ways:[], center:null, loading:false, err:'', src:'', road:'', nextTry:0, fails:0, logged:undefined};
-const GPS_R = 1200, GPS_RELOAD = 450, GPS_AHEAD = 400;   // Umkreis, Nachladen ab Abstand zur Kachelmitte, Vorausschau in Fahrtrichtung (m)
+const GPS_R = 1500, GPS_RELOAD = 450, GPS_AHEAD = 400;   // Umkreis, Nachladen ab Abstand zur Kachelmitte, Vorausschau in Fahrtrichtung (m)
 const toRad = d => d*Math.PI/180;
 function geoDist(a, b){ // Meter, für kurze Strecken ausreichend
   const x = toRad(b.lon-a.lon)*Math.cos(toRad((a.lat+b.lat)/2)), y = toRad(b.lat-a.lat);
@@ -1675,7 +1687,14 @@ function parseLimit(t, forward){
 async function loadWays(p){
   if (GPS.loading) return; GPS.loading=true;
   const R = GPS_R, t0 = Date.now(); let ok=false;
-  const q = `[out:json][timeout:15];way(around:${R},${p.lat.toFixed(5)},${p.lon.toFixed(5)})[highway~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street|service)$"];out tags geom;`;
+  const q = `[out:json][timeout:25];way(around:${R},${p.lat.toFixed(5)},${p.lon.toFixed(5)})[highway~"^(motorway|motorway_link|trunk|trunk_link|primary|primary_link|secondary|secondary_link|tertiary|tertiary_link|unclassified|residential|living_street)$"];out tags geom;`;
+  // 1) Kachel aus dem Speicher (bekannte Strecken laden sofort und auch ohne Netz / bei überlasteten Servern)
+  const cached = await tileGet(p.key);
+  if (cached && Date.now()-cached.t < TILE_MAX_AGE){
+    GPS.ways = cached.ways; GPS.center = p; GPS.err=''; GPS.fails=0; GPS.loading=false;
+    log(`GPS: ${GPS.ways.length} Straßen aus Speicher (Kachel ${p.key}, ${Math.round((Date.now()-cached.t)/86400000)} Tage alt)`);
+    matchRoad(); return;
+  }
   for (const url of OVERPASS){
     try{
       const ac = new AbortController(), to = setTimeout(()=>ac.abort(), 20000);   // max. 20 s je Server
@@ -1683,11 +1702,16 @@ async function loadWays(p){
       clearTimeout(to);
       if (!r.ok) throw new Error('HTTP '+r.status);
       const j = await r.json();
-      GPS.ways = (j.elements||[]).filter(e=>e.geometry && e.geometry.length>1).map(e=>({tags:e.tags||{}, g:e.geometry.map(n=>({lat:n.lat, lon:n.lon}))}));
+      GPS.ways = (j.elements||[]).filter(e=>e.geometry && e.geometry.length>1).map(e=>({tags:slimTags(e.tags||{}), g:e.geometry.map(n=>({lat:+n.lat.toFixed(5), lon:+n.lon.toFixed(5)}))}));
       GPS.center = p; GPS.err=''; GPS.fails=0; ok=true;
+      tilePut(p.key, GPS.ways);
       log(`GPS: ${GPS.ways.length} Straßen geladen in ${((Date.now()-t0)/1000).toFixed(1).replace('.',',')} s (${new URL(url).host})`);
       break;
     }catch(e){ log(`GPS: Abruf bei ${new URL(url).host} fehlgeschlagen – ${e.name==='AbortError'?'Zeitüberschreitung':e.message}`); }
+  }
+  if (!ok && cached){ // Server überlastet: ältere Kachel aus dem Speicher nehmen
+    GPS.ways = cached.ways; GPS.center = p; GPS.err=''; ok=true;
+    log(`GPS: Server nicht erreichbar – nutze gespeicherte Kachel ${p.key} (${Math.round((Date.now()-cached.t)/86400000)} Tage alt)`);
   }
   if (!ok){ // nicht im Sekundentakt nachfragen (sonst sperrt der Server): 5, 10, 20, 40, 60 s warten
     GPS.fails++; const wait=Math.min(60, 5*2**(GPS.fails-1));
@@ -1741,6 +1765,21 @@ function applySpeedLimit(L){
   } else { s.ideal=SPEED_IDEAL; delete s.warnHi; delete s.critHi; }
 }
 function SPEED_IDEAL_FOR(L){ let hi=L; while ((hi+1) - speedTol(hi+1) <= L) hi++; return [L - speedTol(L), hi]; }
+// Kacheln: Raster 0,01° Breite × 0,015° Länge (≈ 1,1 × 1 km). Geladen wird ein Umkreis von 1,5 km um die Kachelmitte,
+// dadurch ist die aktuelle Position immer abgedeckt. Kacheln werden 30 Tage im Gerätespeicher (Cache API) gehalten.
+const TILE_LAT=0.01, TILE_LON=0.015, TILE_MAX_AGE=30*86400000, TILE_CACHE='explorer-osm-v1';
+function snapTile(p){
+  const la=Math.round(p.lat/TILE_LAT), lo=Math.round(p.lon/TILE_LON);
+  return {lat:la*TILE_LAT, lon:lo*TILE_LON, key:`${la}_${lo}`};
+}
+const KEEP_TAGS=['highway','maxspeed','maxspeed:forward','maxspeed:backward','maxspeed:conditional','maxspeed:type','source:maxspeed','zone:maxspeed','zone:traffic','ref','name','oneway','junction'];
+function slimTags(t){ const o={}; for (const k of KEEP_TAGS) if (t[k]!=null) o[k]=t[k]; return o; }
+async function tileGet(key){
+  try{ const c=await caches.open(TILE_CACHE); const r=await c.match('https://tiles.explorer-dash/'+key); return r ? await r.json() : null; }catch(e){ return null; }
+}
+async function tilePut(key, ways){
+  try{ const c=await caches.open(TILE_CACHE); await c.put('https://tiles.explorer-dash/'+key, new Response(JSON.stringify({t:Date.now(), ways}), {headers:{'Content-Type':'application/json'}})); }catch(e){}
+}
 function aheadOf(p){
   if (GPS.heading==null) return p;
   const b=toRad(GPS.heading);
@@ -1754,7 +1793,8 @@ function onGps(pos){
   GPS.pos=p; GPS.acc=c.accuracy; state.limit.supported=true;
   // Kartenausschnitt rechtzeitig und in Fahrtrichtung voraus nachladen – und IMMER mit den
   // vorhandenen Straßen abgleichen, auch während der Abruf läuft (vorher blieb das alte Limit stehen).
-  if (!GPS.loading && Date.now()>=GPS.nextTry && (!GPS.center || geoDist(GPS.center,p)>GPS_RELOAD)) loadWays(aheadOf(p));
+  const tile = snapTile(aheadOf(p));
+  if (!GPS.loading && Date.now()>=GPS.nextTry && (!GPS.center || GPS.center.key!==tile.key)) loadWays(tile);
   matchRoad();
   gpsStatus();
 }

@@ -149,3 +149,13 @@ PSCM 730 / SCCM 724 je 1 Kennung, PCM 22 0308 = 600 (vermutl. Soll-Leerlauf), AB
 - Nach 10 Min. ohne Zündung: Verbindung wird beendet. Verbinden bei ausgeschalteter Zündung führt direkt in diesen Wartemodus.
 - Fehlerprotokoll: antwortet das PCM nicht (Zündung aus), werden PCM-Fehler nicht mehr fälschlich als „nicht mehr gemeldet“ markiert.
 - Kartenabruf: dritter Overpass-Server (private.coffee) als Ausweichserver.
+
+## Fahrt-Log 19.12.2026 (Abend) – Verbesserungen
+- Gang 6 bestätigt (68 km/h).
+- **Kartenspeicher**: Straßen-Kacheln (≈ 1 × 1 km, Umkreis 1,5 km) werden 30 Tage im Gerät gehalten (Cache API `explorer-osm-v1`).
+  Bekannte Strecken laden sofort, auch wenn alle Overpass-Server überlastet sind; bei Serverausfall wird eine ältere Kachel genutzt.
+  Abfrage ohne `service`-Wege (Parkplätze/Zufahrten) und nur mit benötigten Tags → kleiner und schneller.
+- Service Worker cacht nur eigene GET-Anfragen und löscht beim Update nur `explorer-dash-*`-Caches (Kartenspeicher bleibt).
+- Fehlerspeicher: Steuergeräte, die beim Verbinden nicht antworten (z. B. ABS kurz nach Zündung an), werden alle 4 Abfragen erneut angefragt.
+- Abgestellt: Der Veepeak-Adapter trennt Bluetooth wenige Sekunden nach Motor aus (Spannung < ~12 V). Die App erkennt das und versucht
+  ruhig alle 15 s (bis 30 Min.) neu zu verbinden – Statuszeile „Auto aus – Adapter schläft“.
