@@ -699,7 +699,8 @@ async function initElm(){
   if (isCan){
     await elm.send('ATSH726');
     for (const s of SENSORS.filter(s=>s.bcm)){
-      const b = bytesAfter(await elm.send('22'+s.bcm), '62'+s.bcm);
+      let b = bytesAfter(await elm.send('22'+s.bcm), '62'+s.bcm);
+      if (!b) b = bytesAfter(await elm.send('22'+s.bcm), '62'+s.bcm);   // einmal wiederholen (gelegentlich CAN ERROR)
       state[s.id].supported = !!(b && b.length>=s.f.length);
     }
     await elm.send('ATSH7E0');
@@ -793,7 +794,7 @@ async function readFaults(probe=false){
   st.sev=sev; st.v=faultSeen.size;
   const pcmN=[...faultSeen.keys()].filter(k=>k.startsWith('PCM')).length;
   st.info = (milSeen?'Motorleuchte AN · ':'') + `Motor ${pcmN} · andere ${faultSeen.size-pcmN}` + (hist?` · ${hist} alt`:'');
-  log(`Fehlercodes: ${faultSeen.size?[...faultSeen.keys()].join(', '):'keine'} · MIL ${mil?'an':'aus'} · Steuergeräte: PCM${faultMods.map(m=>', '+m[0]).join('')}`);
+  log(`Fehlercodes: ${faultSeen.size?[...faultSeen.keys()].join(', '):'keine'} · MIL ${s01 ? (mil?'an':'aus') : 'unbekannt (keine Antwort)'} · Steuergeräte: PCM${faultMods.map(m=>', '+m[0]).join('')}`);
 }
 // Mode 06: Datensätze à 9 Byte [MID TID UAS Wert(2) Min(2) Max(2)], TID 0C = Aussetzer im aktuellen Fahrzyklus
 async function readMisfire(probe=false){
