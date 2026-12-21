@@ -108,6 +108,7 @@ grün im Toleranzband, orange darüber, rot ab Limit + 21 km/h. Cockpit zeigt ei
 | BCM 726 | 22 2813–2816 | Reifendruck VL/VR/HR/HL, 16 Bit / 20 = psi | bestätigt (Solldruck 22 2827/2828 = 35 psi) |
 | BCM 726 | 22 4028 / 4029 | Batterie-Ladezustand % / Batterietemperatur (A−40) | plausibel |
 | PCM 7E0 | Mode 06 MID A2–A7, TID 0C | Zündaussetzer je Zylinder | Standard |
+| PCM 7E0 | 01 32 | Tankdruck Tankentlüftung (Pa, vorzeichenbehaftet /4) – Diagnose P1450 | Standard |
 | TCM 7E1, IPC 720 | – | antworten nicht (nicht vorhanden bzw. MS-CAN) | – |
 
 Bekannter Fehlercode (12/2026): **P1450** vorläufig (EVAP, „Unable to Bleed Up Fuel Tank Vacuum“) – beim 3.5 V6 meist Spülventil (Canister Purge Valve).

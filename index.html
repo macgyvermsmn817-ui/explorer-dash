@@ -387,6 +387,7 @@ const SENSORS = [
   {g:'Abgas & Diagnose'},
   {id:'cat1',    name:'Kat-Temperatur Bank 1', short:'Kat B1', unit:'°C', pid:'3C', f:(a,b)=>(a*256+b)/10-40, min:0, max:1000, warnHi:850, critHi:950, dec:0},
   {id:'cat2',    name:'Kat-Temperatur Bank 2', short:'Kat B2', unit:'°C', pid:'3D', f:(a,b)=>(a*256+b)/10-40, min:0, max:1000, warnHi:850, critHi:950, dec:0},
+  {id:'evap',    name:'Tankdruck (Tankentlüftung)', short:'Tankdruck', unit:'Pa', pid:'32', f:(a,b)=>(((a*256+b)<<16)>>16)/4, min:-3000, max:3000, normal:[-750,750], warnLo:-1500, critLo:-2500, warnHi:1500, dec:0, center:true},
   {id:'faults',  name:'Fehlercodes (alle Steuergeräte)', short:'Fehler', unit:'', dtc:true, fmt:'count', min:0, max:5, dec:0, noGauge:true},
   {id:'misfire', name:'Zündaussetzer (aktueller Zyklus)', short:'Aussetzer', unit:'', mode06:true, min:0, max:50, warnHi:1, critHi:10, dec:0},
   {id:'kmClear', name:'km seit Fehlerspeicher gelöscht', short:'km seit Löschen', unit:'km', pid:'31', f:(a,b)=>a*256+b, min:0, max:20000, dec:0, noGauge:true},
@@ -1266,7 +1267,7 @@ function startDemo(){
     setVal('coolant', Math.min(92, 40+t*1.5)); setVal('tft', Math.min(88, 25+t*1.0)); setVal('oil', Math.min(98,35+t*1.2));
     setVal('iat', 18+3*Math.sin(t/20)); setVal('ambient', 4);
     setVal('vbat', 14.1+0.15*Math.sin(t)); setVal('vecu', 14.0+0.15*Math.sin(t));
-    setVal('timing', 12+10*Math.sin(t/3)); setVal('fuel', 62-t*0.02); setVal('runtime', t*4);
+    setVal('timing', 12+10*Math.sin(t/3)); setVal('fuel', 62-t*0.02); setVal('evap', -250+180*Math.sin(t/5)); setVal('runtime', t*4);
     setVal('tireFL',2.38); setVal('tireFR',2.41); setVal('tireRR',2.12); setVal('tireRL',2.40); setVal('batSoc',78); setVal('batTemp',12);
     setVal('cat1', Math.min(620, 80+t*6)); setVal('cat2', Math.min(600, 75+t*6)); setVal('misfire',0); state.faults.v=0; state.faults.sev=''; state.faults.info='Motor 0 · andere 0'; setVal('kmClear',4312); setVal('warmups',88);
     setVal('stft1', 4*Math.sin(t*2)); setVal('stft2', 3*Math.cos(t*2)); setVal('ltft1', 3.1); setVal('ltft2', 2.3);
@@ -1549,6 +1550,7 @@ const ICONS = {
   vbat: '<rect x="2.5" y="7" width="19" height="12" rx="1.2"/><path d="M6 7V5h3v2M15 7V5h3v2"/><path d="M5.5 13h4M14.5 13h4M16.5 11v4"/>',
   batSoc: '<rect x="2.5" y="7" width="19" height="12" rx="1.2"/><path d="M6 7V5h3v2M15 7V5h3v2"/><path d="M6 11v4.5M9.5 11v4.5M13 11v4.5" stroke-width="2.2"/>',
   vecu: '<rect x="6" y="6" width="12" height="12" rx="1"/><path d="M9 3v3M12 3v3M15 3v3M9 18v3M12 18v3M15 18v3M3 9h3M3 12h3M3 15h3M18 9h3M18 12h3M18 15h3"/><path d="M13 8.5l-3 4h3.5l-2.5 3.5"/>',
+  evap: '<path d="M2.5 9.5h12a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 1 18v-7a1.5 1.5 0 0 1 1.5-1.5z"/><path d="M5 9.5V7.5h3v2"/><path d="M4.5 16.5a4 4 0 0 1 8 0"/><path d="M8.5 16.5l2-2.3"/><path d="M19.5 3v9M17 9.5l2.5 2.5 2.5-2.5"/>',
   fuel: '<path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M2.5 21h13"/><rect x="6.5" y="5.5" width="5" height="4.5" rx=".5"/><path d="M14 9h2a1.6 1.6 0 0 1 1.6 1.6v6a1.4 1.4 0 0 0 2.8 0V8.2L18 5.5"/>',
   cons: '<path d="M12 2.5c3 4.2 6.2 7.5 6.2 11a6.2 6.2 0 0 1-12.4 0c0-3.5 3.2-6.8 6.2-11z"/><path d="M9.2 14.2a2.8 2.8 0 0 0 2.8 2.8"/>',
   load: '<path d="M2.5 10.5v6M2.5 13.5h2.5M5 10h2.5l2-2.5h7l2 2.5h1v-1.5h2.5v8h-2.5V15h-1l-2 3H8.5L5 15z"/><path d="M10 7.5V5.5h5.5v2M8.5 5.5h8.5"/>',
