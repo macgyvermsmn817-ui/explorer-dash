@@ -136,6 +136,14 @@
   .ck-t.crit{border-color:var(--crit);animation:pulse 1s infinite} .ck-t.crit b{color:var(--crit)}
   .ck-t.na{opacity:.4}
   /* Statusrand im Cockpit: grün = in Ordnung, blau = kalt (warn/crit wie gehabt) */
+  /* Antriebslinien im Fahrzeug: grün = angetrieben, grau gestrichelt = nicht angetrieben/unbekannt, blinkend = Meldung am Rad */
+  .dl{fill:none;stroke-width:3;stroke-linecap:round;transition:stroke .3s}
+  .dl.off{stroke:#3a4c5e;stroke-dasharray:3 4}
+  .dl.on{stroke:var(--ok);filter:drop-shadow(0 0 3px rgba(47,227,154,.8))}
+  .dl.warn{stroke:var(--warn);animation:dlblink .8s steps(2,start) infinite}
+  .dl.crit{stroke:var(--crit);animation:dlblink .6s steps(2,start) infinite;filter:drop-shadow(0 0 3px rgba(255,60,60,.9))}
+  @keyframes dlblink{to{opacity:.15}}
+  .dhub{fill:#0a121a;stroke:#4d6a85;stroke-width:1.2}
   .ck-t.ok,.ck-tire.ok,.ck-bars .dbar.ok{border-color:rgba(47,227,154,.6)}
   .ck-t.cold,.ck-tire.cold,.ck-bars .dbar.cold{border-color:rgba(108,182,255,.6)}
   @media (orientation:portrait){
@@ -1903,6 +1911,30 @@ function ckTile(id, k){
   return `<div class="ck-t" id="ckt_${k}" data-k="${k}"><span class="l">${lab}</span><b><span id="ckv_${k}">–</span><small id="cku_${k}">${s.unit}</small></b><i><em id="ckb_${k}"></em></i></div>`;
 }
 function ckTireBox(id, tag){ return `<div class="ck-tire" id="ckt_${id}"><span class="l">${tag}</span><b id="ckv_${id}">–</b></div>`; }
+// ---------- Antrieb je Rad (Cockpit-Fahrzeug) ----------
+// Stufe 1: Vorderachse = Grundantrieb (Explorer-Allrad ist frontbetont, Hinterachse wird bei Bedarf zugeschaltet).
+// Hinterachse/Kardan: noch keine Daten (Allrad-Steuergerät) -> grau gestrichelt = unbekannt.
+// Meldungen je Rad: radbezogene ABS-Fehlercodes (Drehzahlsensoren) und Reifendruck-Warnung.
+const WHEEL_DTC = {
+  FL:['C0035','C1155','C1233'], FR:['C0040','C1145','C1234'],
+  RL:['C0045','C1175','C1236'], RR:['C0050','C1165','C1235'] };
+const WHEEL_TIRE = {FL:'tireFL', FR:'tireFR', RL:'tireRL', RR:'tireRR'};
+function wheelState(w){
+  const fault = Object.values(DTC_HIST).some(h=>h.active && h.mod==='ABS' && WHEEL_DTC[w].includes(h.code));
+  if (fault) return {lv:'crit', why:'ABS-Fehler'};
+  const t=WHEEL_TIRE[w], lv = state[t]?.supported ? level(S[t], state[t].v) : '';
+  return lv ? {lv, why:'Reifendruck'} : null;
+}
+function renderDrivetrain(){
+  if (!$('dl_FL')) return;
+  const engineOn = running && state.rpm.v!=null && state.rpm.v>300;
+  for (const w of ['FL','FR','RL','RR']){
+    const ws=wheelState(w), front = w[0]==='F';
+    const cls = ws ? ws.lv : (front && engineOn ? 'on' : 'off');
+    const el=$('dl_'+w); el.setAttribute('class', 'dl '+cls);
+  }
+  $('dl_prop').setAttribute('class','dl off');
+}
 function ckBarSlot(k){
   const id=cfg.ckBars[k], both=cfg.ckBars.every(x=>x==='none');
   const cls = id!=='none' || editing ? '' : both ? ' gone' : ' hide';   // beide leer: Platz für die Rundinstrumente, sonst Symmetrie halten
@@ -1916,6 +1948,10 @@ function buildCockpit(d){
     <path d="M24 44q21-10 42 0l-4 18q-17-6-34 0z" fill="#0a121a" stroke="#4d6a85" stroke-width="1"/>
     <path d="M26 112q19 6 38 0l-3-14q-16 4-32 0z" fill="#0a121a" stroke="#4d6a85" stroke-width="1"/>
     <rect x="25" y="64" width="40" height="32" rx="5" fill="none" stroke="#2a3c4e" stroke-width="1"/>
+    <path id="dl_prop" class="dl off" d="M45 39V109"/>
+    <path id="dl_FL" class="dl off" d="M41 35H18"/><path id="dl_FR" class="dl off" d="M49 35H72"/>
+    <path id="dl_RL" class="dl off" d="M41 113H18"/><path id="dl_RR" class="dl off" d="M49 113H72"/>
+    <circle class="dhub" cx="45" cy="35" r="4"/><circle class="dhub" cx="45" cy="113" r="4"/>
     ${[[7,22,'tireFL'],[73,22,'tireFR'],[7,100,'tireRL'],[73,100,'tireRR']].map(([x,y,id])=>`<rect id="ckw_${id}" x="${x}" y="${y}" width="10" height="26" rx="3.5" fill="#2a3a4a"/>`).join('')}
   </svg>`;
   d.innerHTML = `<div class="ck">
@@ -2018,6 +2054,7 @@ function renderCockpit(){
     $('ckt_'+id).className = 'ck-tire '+(c || (st.supported && st.v!=null ? 'ok' : ''));
     $('ckw_'+id).setAttribute('fill', st.v==null ? '#2a3a4a' : c ? (c==='cold'?ZONE.cold:COLORS[c]) : COLORS['']);
   }
+  renderDrivetrain();
   // Uhr, Außentemperatur
   const now=new Date(); $('ckClock').textContent = now.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
   const amb=state.ambient.v;

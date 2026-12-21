@@ -160,3 +160,10 @@ PSCM 730 / SCCM 724 je 1 Kennung, PCM 22 0308 = 600 (vermutl. Soll-Leerlauf), AB
 - Fehlerspeicher: Steuergeräte, die beim Verbinden nicht antworten (z. B. ABS kurz nach Zündung an), werden alle 4 Abfragen erneut angefragt.
 - Abgestellt: Der Veepeak-Adapter trennt Bluetooth wenige Sekunden nach Motor aus (Spannung < ~12 V). Die App erkennt das und versucht
   ruhig alle 15 s (bis 30 Min.) neu zu verbinden – Statuszeile „Auto aus – Adapter schläft“.
+
+## Cockpit: Antrieb je Rad (Stufe 1)
+Linien vom Fahrzeug zu den Rädern: **grün** = angetrieben (Vorderachse bei laufendem Motor, Grundantrieb),
+**grau gestrichelt** = nicht angetrieben bzw. noch unbekannt (Hinterachse/Kardan – Allrad-Daten fehlen noch),
+**blinkend** = Meldung am Rad: rot bei radbezogenem ABS-Fehler (C0035/C0040/C0045/C0050, C1145/C1155/C1165/C1175,
+C1233–C1236) oder kritischem Reifendruck, orange bei Reifendruck-Warnung.
+Geplant: Hinterachse aktiv (Allrad-Scan), Schlupf aus Raddrehzahlen, ESP-/Traktionseingriffe (Beobachten-Rolltest).
