@@ -387,7 +387,7 @@ const SENSORS = [
   {g:'Abgas & Diagnose'},
   {id:'cat1',    name:'Kat-Temperatur Bank 1', short:'Kat B1', unit:'°C', pid:'3C', f:(a,b)=>(a*256+b)/10-40, min:0, max:1000, warnHi:850, critHi:950, dec:0},
   {id:'cat2',    name:'Kat-Temperatur Bank 2', short:'Kat B2', unit:'°C', pid:'3D', f:(a,b)=>(a*256+b)/10-40, min:0, max:1000, warnHi:850, critHi:950, dec:0},
-  {id:'evap',    name:'Tankdruck (Tankentlüftung)', short:'Tankdruck', unit:'Pa', pid:'32', f:(a,b)=>(((a*256+b)<<16)>>16)/4, min:-3000, max:3000, normal:[0,750], critLo:-1, warnHi:1500, dec:0, center:true},
+  {id:'evap',    name:'Tankdruck (Tankentlüftung)', short:'Tankdruck', unit:'Pa', pid:'32', f:(a,b)=>(((a*256+b)<<16)>>16)/4, min:-3000, max:3000, normal:[0,750], critLo:-1, warnHi:1500, frame:[-1500,1500], dec:0, center:true},
   {id:'faults',  name:'Fehlercodes (alle Steuergeräte)', short:'Fehler', unit:'', dtc:true, fmt:'count', min:0, max:5, dec:0, noGauge:true},
   {id:'misfire', name:'Zündaussetzer (aktueller Zyklus)', short:'Aussetzer', unit:'', mode06:true, min:0, max:50, warnHi:1, critHi:10, dec:0},
   {id:'kmClear', name:'km seit Fehlerspeicher gelöscht', short:'km seit Löschen', unit:'km', pid:'31', f:(a,b)=>a*256+b, min:0, max:20000, dec:0, noGauge:true},
@@ -451,6 +451,11 @@ function level(s, v){
   if ((s.warnHi!=null && v>=s.warnHi) || (s.warnLo!=null && v<=s.warnLo)) return 'warn';
   return '';
 }
+// Rahmen: Sensoren mit frame:[lo,hi] blinken nur außerhalb dieses Normalbereichs (Balkenfarbe bleibt nach level)
+function frameLevel(s, v){
+  if (!s.frame) return level(s, v);
+  return v!=null && (v<s.frame[0] || v>s.frame[1]) ? 'crit' : '';
+}
 const COLORS = {'':'var(--ok)', warn:'var(--warn)', crit:'var(--crit)'};
 const fmtNum = (v,d=0) => v==null||!isFinite(v) ? '–' : v.toLocaleString('de-DE',{minimumFractionDigits:d,maximumFractionDigits:d});
 // Wählhebel: Ford PCM 22 1E18, letztes Byte (13.12.2026 im Stand ermittelt). M noch unbekannt -> Rohcode.
@@ -481,8 +486,8 @@ function render(){
     }
     const txt = !st.supported ? 'n/v' : fmtVal(s, shown);
     $('v_'+s.id).textContent = txt;
-    const lv = level(s, v);
-    tile.classList.toggle('warn', lv==='warn'); tile.classList.toggle('crit', lv==='crit');
+    const lv = level(s, v), flv = frameLevel(s, v);
+    tile.classList.toggle('warn', flv==='warn'); tile.classList.toggle('crit', flv==='crit');
     const frac = shown==null ? 0 : s.fmt==='prndl' ? (shown!=null?1:0) : s.dtc ? 1 : Math.max(0, Math.min(1, (shown - s.min)/(max - s.min)));
     if (s.gauge){
       const p = $('arc_'+s.id);
@@ -2040,7 +2045,7 @@ function renderDrive(){
     const s=S[id], st=state[id], v=st.v, n=$('gn_'+i); if (!n) return;
     n.style.transform = `rotate(${v2deg(s, v)}deg)`;
     $('gd_'+i).textContent = !st.supported ? 'n/v' : fmtNum(v, s.dec);
-    const f=$('gf_'+i), lv=level(s,v);
+    const f=$('gf_'+i), lv=frameLevel(s,v);
     f.classList.toggle('warn', lv==='warn'); f.classList.toggle('crit', lv==='crit'); f.classList.toggle('na', !st.supported);
     const bc = bezelColor(s, v); f.querySelector('.halo').style.stroke = bc===BEZEL_GRAY ? 'transparent' : bc;
   });
@@ -2057,7 +2062,8 @@ function renderDrive(){
     if (s.center && v!=null){ const c=(0-lo)/(hi-lo); fill.style.left=(Math.min(frac,c)*100)+'%'; fill.style.width=(Math.max(Math.abs(frac-c),.01)*100)+'%'; }
     else { fill.style.left='0'; fill.style.width=(frac*100)+'%'; }
     fill.style.background = lv ? COLORS[lv] : (s.cold!=null && st.v!=null && st.v<s.cold) ? ZONE.cold : COLORS[''];
-    el.classList.toggle('warn', lv==='warn'); el.classList.toggle('crit', lv==='crit'); el.classList.toggle('na', !st.supported);
+    const flv=frameLevel(s, st.v);
+    el.classList.toggle('warn', flv==='warn'); el.classList.toggle('crit', flv==='crit'); el.classList.toggle('na', !st.supported);
   });
 }
 function renderCombo(s, i, el){
