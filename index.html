@@ -292,7 +292,7 @@
       <option value="chassis">Fahrwerk: ABS/ESP, Allrad, Lenkung (Entdeckung, ca. 3–4 Min.)</option>
     </select>
     <button id="btnScan" class="primary">Ford-Scan starten</button>
-    <button id="btnScanCopy" disabled>Ergebnis kopieren</button>
+    <button id="btnScanCopy" disabled>Scan-Bericht kopieren</button>
     <button id="btnScanShare" disabled>Teilen</button>
   </div>
   <div class="bar" style="margin-top:10px"><i id="scanProg"></i></div>
@@ -319,7 +319,7 @@
   <div id="watchStatus" class="hint" style="margin-top:6px"></div>
   <div style="overflow:auto;margin-top:6px;max-height:60vh"><table id="watchTbl" class="wtbl"></table></div>
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
-    <button id="btnWatchCopy" disabled>Ergebnis kopieren</button><button id="btnWatchShare" disabled>Teilen</button>
+    <button id="btnWatchCopy" disabled>Beobachtung kopieren</button><button id="btnWatchShare" disabled>Teilen</button>
   </div>
 </section>
 
@@ -1394,7 +1394,7 @@ async function fordScan(){
   scanning=false; paused=false; prog();
   $('scanProg').style.width='100%';
   $('btnScan').textContent='Ford-Scan starten';
-  $('scanStatus').textContent = scanAbort ? 'Abgebrochen.' : `Fertig: ${hits} Werte gefunden. Bitte „Ergebnis kopieren“ und in den Chat einfügen.`;
+  $('scanStatus').textContent = scanAbort ? 'Abgebrochen.' : `Fertig: ${hits} Werte gefunden. Bitte „Scan-Bericht kopieren“ und in den Chat einfügen.`;
   scanReport = out.join('\n');
   try{ localStorage.setItem('explorerDashScan', scanReport); localStorage.setItem('explorerDashScan_'+(chassis?'chassis':'std'), scanReport); }catch(e){}
   $('btnScanCopy').disabled=false; $('btnScanShare').disabled=!navigator.share;
@@ -1459,10 +1459,12 @@ async function watchToggle(){
     }
   }catch(e){ log('Beobachten: Fehler '+e.message); }
   try{ await elm.send('ATSH7E0'); }catch(e){}
+  const why = watching && !running ? 'Verbindung/Zündung unterbrochen – ' : '';
   watching=false; paused=false;
   $('btnWatch').textContent='Beobachten starten'; $('btnWatchCopy').disabled=false; $('btnWatchShare').disabled=!navigator.share;
   const n=W.items.filter(i=>i.chg).length;
-  $('watchStatus').textContent=`Beendet nach ${W.round} Durchläufen · ${n} Werte haben sich verändert · ${W.marks.length} Markierungen. Bitte „Ergebnis kopieren“ und in den Chat einfügen.`;
+  try{ localStorage.setItem('explorerDashWatch', watchText()); }catch(e){}
+  $('watchStatus').textContent=`${why}Beendet nach ${W.round} Durchläufen · ${n} Werte haben sich verändert · ${W.marks.length} Markierungen. Bitte „Beobachtung kopieren“ (direkt hier darunter) und in den Chat einfügen.`;
   log(`Beobachten beendet: ${W.round} Durchläufe, ${n} veränderliche Werte`);
   renderWatch();
 }
@@ -1499,13 +1501,15 @@ function watchText(){
   L.push('  ' + still.map(i=>`${i.h}:${i.did}=${i.cur}`).join(' · '));
   return L.join('\n');
 }
-$('btnWatchCopy').onclick = async () => { try{ await navigator.clipboard.writeText(watchText()); $('watchStatus').textContent='In die Zwischenablage kopiert ✔'; }catch(e){ $('watchStatus').textContent='Kopieren nicht möglich – bitte „Teilen“ nutzen.'; } };
-$('btnWatchShare').onclick = () => navigator.share?.({title:'Explorer Dash – Beobachten', text:watchText()}).catch(()=>{});
+const watchOut = () => W ? watchText() : (localStorage.getItem('explorerDashWatch')||'');
+$('btnWatchCopy').onclick = async () => { try{ await navigator.clipboard.writeText(watchOut()); $('watchStatus').textContent='In die Zwischenablage kopiert ✔'; }catch(e){ $('watchStatus').textContent='Kopieren nicht möglich – bitte „Teilen“ nutzen.'; } };
+$('btnWatchShare').onclick = () => navigator.share?.({title:'Explorer Dash – Beobachten', text:watchOut()}).catch(()=>{});
 $('btnScanCopy').onclick = async () => {
   try{ await navigator.clipboard.writeText(scanReport); $('scanStatus').textContent='In die Zwischenablage kopiert ✔'; }
   catch(e){ $('scanStatus').textContent='Kopieren nicht möglich – bitte Text markieren oder „Teilen“ nutzen.'; }
 };
 $('btnScanShare').onclick = () => navigator.share?.({title:'Ford-Scan Explorer', text:scanReport}).catch(()=>{});
+try{ if (localStorage.getItem('explorerDashWatch')){ $('btnWatchCopy').disabled=false; $('btnWatchShare').disabled=!navigator.share; $('watchStatus').textContent='Letzte Beobachtung gespeichert – „Beobachtung kopieren“.'; } }catch(e){}
 try{ const last=localStorage.getItem('explorerDashScan'); if (last){ scanReport=last; $('scanOut').textContent=last; $('btnScanCopy').disabled=false; $('btnScanShare').disabled=!navigator.share; $('scanStatus').textContent='Letztes Scan-Ergebnis:'; } }catch(e){}
 
 $('btnLog').onclick = () => { const p=$('logPanel'); p.hidden=!p.hidden; log('Log geöffnet'); };
