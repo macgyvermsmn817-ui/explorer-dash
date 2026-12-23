@@ -167,3 +167,9 @@ Linien vom Fahrzeug zu den Rädern: **grün** = angetrieben (Vorderachse bei lau
 **blinkend** = Meldung am Rad: rot bei radbezogenem ABS-Fehler (C0035/C0040/C0045/C0050, C1145/C1155/C1165/C1175,
 C1233–C1236) oder kritischem Reifendruck, orange bei Reifendruck-Warnung.
 Geplant: Hinterachse aktiv (Allrad-Scan), Schlupf aus Raddrehzahlen, ESP-/Traktionseingriffe (Beobachten-Rolltest).
+
+## Tankentlüftungs-Tests (automatisch)
+Aus dem Tankdruck (PID 32) erkennt die App Testphasen der Tankentlüftung: Unterdruck tiefer als −900 Pa, mindestens 30 s gehalten.
+Ergebnis je Test im Log und im Fehlerprotokoll (auch im geteilten Bericht): **belüftet in x s ✔** (normal, < 20 s),
+**Belüftung langsam** (> 20 s), **Unterdruck baut sich nicht ab** (> 10 min bei laufendem Motor → Verdacht P1450, Vibration),
+**übermäßiger Unterdruck** (< −2.500 Pa), **nicht beendet** (Motor aus/Verbindung weg). Flache Senken = normale Spülung, werden ignoriert.

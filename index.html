@@ -279,6 +279,10 @@
     <span id="histInfo" class="hint"></span>
   </div>
   <div id="dtcHist"></div>
+  <h2 style="margin-top:16px">Tankentlüftungs-Tests</h2>
+  <div class="hint">Automatisch erkannt am Tankdruck: Das Steuergerät setzt den Tank unter Unterdruck, hält ihn und belüftet wieder.
+    <b>Normal:</b> −800 bis −2.000 Pa, danach in wenigen Sekunden zurück auf ~0. <b>Auffällig:</b> Belüftung dauert lange oder der Unterdruck baut sich gar nicht ab (P1450).</div>
+  <div id="evapHist" style="margin-top:6px"></div>
 </section>
 
 <section id="scanPanel" class="panel">
@@ -532,6 +536,7 @@ function setVal(id, v){
   const st = state[id];
   if (v==null || !isFinite(v)) { st.v = null; return; }
   st.v = v;
+  if (id==='evap' && !demo) evapTrack(v);
   st.min = st.min==null ? v : Math.min(st.min, v);
   st.max = st.max==null ? v : Math.max(st.max, v);
 }
@@ -1157,7 +1162,49 @@ function histStatus(h){
 }
 const statusLines = h => [(h.kinds||[]).length ? 'OBD: '+h.kinds.join(', ') : '', h.status!=null ? 'Statusbits: '+udsStatusText(h.status) : '',
   (h.kinds||[]).includes('dauerhaft') ? 'Hinweis: „dauerhaft“ (Mode 0A) heißt, der Fehler war schon einmal bestätigt und hat die Warnleuchte angefordert. Er lässt sich mit keinem Tester löschen und verschwindet erst, wenn das Steuergerät den Selbsttest wieder erfolgreich abschließt.' : ''].filter(Boolean);
+// ---------- Tankentlüftungs-Tests (aus dem Tankdruck) ----------
+const EVAP_TEST=-900, EVAP_LOW=-600, EVAP_BACK=-300, EVAP_SLOW=20, EVAP_STUCK=10*60, EVAP_DEEP=-2500;
+let EVAP_HIST=[]; try{ EVAP_HIST=JSON.parse(localStorage.getItem('explorerDashEvap')||'[]')||[]; }catch(e){ EVAP_HIST=[]; }
+let evapEp=null, evapLastT=0;
+function evapSave(){ try{ localStorage.setItem('explorerDashEvap', JSON.stringify(EVAP_HIST.slice(-50))); }catch(e){} }
+function evapClose(res, extra){
+  const e=evapEp; evapEp=null; if (!e) return;
+  const durS=((e.tEnd||evapLastT)-e.t0)/1000;
+  if (!e.stuck && !e.deep && (e.min>EVAP_TEST || durS<30)) return;   // flache/kurze Senken = normale Spülung, kein Test
+  const rec={t:e.t0, dur:Math.round(((e.tEnd||evapLastT)-e.t0)/1000), min:Math.round(e.min), res, ...extra};
+  EVAP_HIST.push(rec); EVAP_HIST=EVAP_HIST.slice(-50); evapSave();
+  log('Tankentlüftung: '+evapLine(rec));
+  if (res==='langsam'||res==='hängt'||res==='tief') try{ navigator.vibrate?.([300,120,300]); }catch(_){}
+  if ($('dtcPanel') && !$('dtcPanel').hidden) renderEvapHist();
+}
+function evapTrack(v){
+  const now=Date.now();
+  if (evapEp && now-evapLastT>30000) evapClose(evapEp.stuck?'hängt':'abgebrochen', {why:'keine Daten (Motor aus/Verbindung)'});
+  evapLastT=now;
+  if (!evapEp){ if (v<EVAP_LOW) evapEp={t0:now, min:v, lastLowT:now, deep:false, stuck:false}; return; }
+  const e=evapEp;
+  if (v<e.min) e.min=v;
+  if (v<EVAP_LOW) e.lastLowT=now;
+  if (v<EVAP_DEEP && !e.deep){ e.deep=true; log(`Tankentlüftung: übermäßiger Unterdruck ${Math.round(v)} Pa`); }
+  if (!e.stuck && now-e.t0>EVAP_STUCK*1000 && running && (state.rpm.v||0)>300){ e.stuck=true; log(`Tankentlüftung: Unterdruck baut sich seit ${Math.round((now-e.t0)/60000)} min nicht ab (${Math.round(v)} Pa) – Verdacht P1450`); try{ navigator.vibrate?.([300,120,300]); }catch(_){} }
+  if (v>EVAP_BACK){
+    const rise=(now-e.lastLowT)/1000; e.tEnd=now;
+    evapClose(e.stuck?'hängt':e.deep?'tief':rise>EVAP_SLOW?'langsam':'ok', {rise:Math.round(rise)});
+  }
+}
+function evapLine(r){
+  const m=Math.floor(r.dur/60), sec=r.dur%60, d=m?`${m} min ${sec} s`:`${sec} s`;
+  const res={ok:'belüftet in '+r.rise+' s ✔', langsam:'Belüftung LANGSAM ('+r.rise+' s)', 'hängt':'Unterdruck baute sich lange nicht ab', tief:'übermäßiger Unterdruck', abgebrochen:'nicht beendet – '+(r.why||'')}[r.res]||r.res;
+  return `${fmtDT(r.t)} · ${r.min.toLocaleString('de-DE')} Pa · ${d} gehalten · ${res}`;
+}
+function renderEvapHist(){
+  const el=$('evapHist'); if (!el) return;
+  if (!EVAP_HIST.length){ el.innerHTML='<span class="hint">Noch kein Test erkannt (Tankdruck wird erst seit dem 21.12. gelesen).</span>'; return; }
+  const col={ok:'var(--ok)',langsam:'var(--warn)','hängt':'var(--crit)',tief:'var(--crit)',abgebrochen:'var(--muted,#8aa)'};
+  el.innerHTML = EVAP_HIST.slice(-12).reverse().map(r=>`<div style="padding:5px 0;border-bottom:1px solid #1d2733;color:${col[r.res]||'inherit'}">${evapLine(r)}</div>`).join('');
+}
 function renderDtcHist(){
+  renderEvapHist();
   const el=$('dtcHist'); if (!el) return;
   const list = Object.entries(DTC_HIST).sort((a,b)=>(b[1].active-a[1].active) || (b[1].last-a[1].last));
   if (!list.length){ el.innerHTML='<span class="hint">Noch keine Fehler protokolliert. ✔</span>'; return; }
@@ -1190,6 +1237,7 @@ function renderDtcHist(){
 }
 function histText(){
   const L=['Explorer Dash – Fehlerprotokoll', `Erstellt: ${fmtDT(Date.now())}`, ''];
+  if (EVAP_HIST.length){ L.push('Tankentlüftungs-Tests (aus Tankdruck, neueste zuletzt):', ...EVAP_HIST.slice(-20).map(r=>'  '+evapLine(r)), ''); }
   for (const [key,h] of Object.entries(DTC_HIST).sort((a,b)=>b[1].last-a[1].last)){
     const sn=h.snap||{};
     L.push(`${h.code} · ${h.mod} (${h.hdr}) · ${histStatus(h).txt}`, `  ${dtcDesc(h.code)}`);
@@ -1216,7 +1264,7 @@ $('btnHistShare').onclick = async () => {
 $('btnHistClear').onclick = () => {
   if (!Object.keys(DTC_HIST).length) return;
   if (!confirm('Fehlerprotokoll in der App leeren? (Der Fehlerspeicher im Auto bleibt unverändert.)')) return;
-  DTC_HIST={}; saveHist(); renderDtcHist(); histMsg('Protokoll geleert');
+  DTC_HIST={}; saveHist(); EVAP_HIST=[]; evapSave(); renderDtcHist(); histMsg('Protokoll geleert');
 };
 
 // ---------- CSV-Aufzeichnung -------------------------------------------
