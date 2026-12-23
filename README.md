@@ -105,7 +105,7 @@ grün im Toleranzband, orange darüber, rot ab Limit + 21 km/h. Cockpit zeigt ei
 | PCM 7E0 | 22 1E2A | unklar (keine Turbinendrehzahl) | offen |
 | PCM 7E0 | 22 16E8 | Lichtmaschine – bisher immer 0 | nicht nutzbar |
 | PCM 7E0 | 22 1310 | Motoröltemperatur (Versuch) | Explorer 3.5 liefert vermutlich nichts |
-| BCM 726 | 22 2813–2816 | Reifendruck VL/VR/HR/HL, 16 Bit / 20 = psi | bestätigt (Solldruck 22 2827/2828 = 35 psi) |
+| BCM 726 | 22 2813–2816 (Zuordnung am Auto geprüft: 2813 VR · 2814 HR · 2815 HL · 2816 VL, umschaltbar) | Reifendruck VL/VR/HR/HL, 16 Bit / 20 = psi | bestätigt (Solldruck 22 2827/2828 = 35 psi) |
 | BCM 726 | 22 4028 / 4029 | Batterie-Ladezustand % / Batterietemperatur (A−40) | plausibel |
 | PCM 7E0 | Mode 06 MID A2–A7, TID 0C | Zündaussetzer je Zylinder | Standard |
 | PCM 7E0 | 01 32 | Tankdruck Tankentlüftung (Pa, vorzeichenbehaftet /4) – Diagnose P1450 | Standard |

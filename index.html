@@ -325,6 +325,13 @@
   <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
     <button id="btnWatchCopy" disabled>Beobachtung kopieren</button><button id="btnWatchShare" disabled>Teilen</button>
   </div>
+  <h2 style="margin-top:18px">Reifen-Zuordnung</h2>
+  <div class="hint">Welcher Reifendruck aus dem Karosserie-Steuergerät zu welchem Rad gehört. <b>Am Auto geprüft (23.12.2026)</b> wurde beim Aufpumpen ermittelt.
+    Wird die Reifendrucküberwachung neu angelernt (z. B. nach Reifenwechsel in der Werkstatt), stimmt danach meist wieder die <b>Ford-Standardbelegung</b>.</div>
+  <select id="tireMapSel" style="margin-top:8px;padding:8px;border-radius:8px;background:#141b24;color:inherit;border:1px solid #2a3542">
+    <option value="checked">Am Auto geprüft (23.12.2026)</option>
+    <option value="ford">Ford-Standard (2813 VL · 2814 VR · 2815 HR · 2816 HL)</option>
+  </select>
 </section>
 
 <section id="logPanel" class="panel" hidden>
@@ -1741,6 +1748,7 @@ function loadCfg(){
     const c = JSON.parse(localStorage.getItem('explorerDashCfg')||'null');
     if (c?.bars && BAR_COUNTS.includes(c.bars.n) && Array.isArray(c.bars.ids) && c.bars.ids.length===4 && c.bars.ids.every(id=>S[id])) cfg.bars=c.bars;
     if (c && LAYOUTS[c.layout]) cfg.layout=c.layout;
+    if (c?.tireMap==='ford'||c?.tireMap==='checked') cfg.tireMap=c.tireMap;
     if (Array.isArray(c?.ckTiles) && c.ckTiles.length===6 && c.ckTiles.every(CK_TILE_OK)) cfg.ckTiles=c.ckTiles;
     if (Array.isArray(c?.ckBars) && c.ckBars.length===4) c.ckBars=[c.ckBars[0], c.ckBars[2]];   // alte Version: 2+2 Balken
     if (Array.isArray(c?.ckBars) && c.ckBars.length===2 && c.ckBars.every(id=>S[id]||id==='none')) cfg.ckBars=c.ckBars;
@@ -1750,6 +1758,18 @@ function loadCfg(){
 }
 function saveCfg(){ try{ localStorage.setItem('explorerDashCfg', JSON.stringify(cfg)); }catch(e){} }
 let cfg = loadCfg(), editing=false;
+// Reifen-Zuordnung: welche BCM-DID zu welchem Rad gehört
+const TIRE_MAPS = {
+  ford:    {tireFL:'2813', tireFR:'2814', tireRR:'2815', tireRL:'2816'},
+  checked: {tireFL:'2816', tireFR:'2813', tireRR:'2814', tireRL:'2815'},   // beim Aufpumpen am 23.12.2026 ermittelt
+};
+function applyTireMap(){
+  const m = TIRE_MAPS[cfg.tireMap] || TIRE_MAPS.checked;
+  for (const id in m){ if (S[id].bcm!==m[id]){ S[id].bcm=m[id]; state[id].v=null; state[id].min=null; state[id].max=null; } }
+  const sel=$('tireMapSel'); if (sel) sel.value = TIRE_MAPS[cfg.tireMap] ? cfg.tireMap : 'checked';
+}
+applyTireMap();
+$('tireMapSel').onchange = e => { cfg.tireMap=e.target.value; saveCfg(); applyTireMap(); log('Reifen-Zuordnung: '+e.target.selectedOptions[0].textContent); };
 
 // ---------- GPS-Tempolimit (OpenStreetMap / Overpass) ----------------------
 // Holt alle Straßen im Umkreis (ein Abruf je ~700 m Fahrstrecke), ordnet die eigene Position lokal der
