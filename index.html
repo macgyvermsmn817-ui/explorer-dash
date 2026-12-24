@@ -86,7 +86,7 @@
   .ck-side{min-width:0;min-height:0;height:100%;display:flex;align-items:center;justify-content:center}
   .ck-g{width:100%;height:100%;max-height:100%}
   .ck-side{flex-direction:column;gap:6px} .ck-side .ck-g{flex:1;min-height:0}
-  .ck-bars{flex:none;width:62%;display:grid;grid-template-columns:1fr} .ck-bars.hide{visibility:hidden} .ck-bars.gone{display:none}
+  .ck-bars{flex:none;width:62%;display:grid;grid-template-columns:1fr;margin:-32px 0 32px;position:relative;z-index:1}   /* etwas höher: unten verdeckt sonst die Handyhalterung */ .ck-bars.hide{visibility:hidden} .ck-bars.gone{display:none}
   .ck-bars .dbar.empty{display:flex;align-items:center;justify-content:center;min-height:44px;color:var(--accent);font-size:13px}
   .ck-bars .dbar{background:rgba(11,16,22,.85);padding:3px 9px 6px;container-type:inline-size}
   .ck-bars .dbh .v{font-size:24px} .ck-bars .dbh small{font-size:12px} .ck-bars .dbh .n.ic svg{width:24px;height:24px}
