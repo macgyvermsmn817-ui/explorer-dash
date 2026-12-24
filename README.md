@@ -173,3 +173,5 @@ Aus dem Tankdruck (PID 32) erkennt die App Testphasen der Tankentlüftung: Unter
 Ergebnis je Test im Log und im Fehlerprotokoll (auch im geteilten Bericht): **belüftet in x s ✔** (normal, < 20 s),
 **Belüftung langsam** (> 20 s), **Unterdruck baut sich nicht ab** (> 10 min bei laufendem Motor → Verdacht P1450, Vibration),
 **übermäßiger Unterdruck** (< −2.500 Pa), **nicht beendet** (Motor aus/Verbindung weg). Flache Senken = normale Spülung, werden ignoriert.
+- **Tankentlüftungs-Test (diese Fahrt)** – PID 01 41, Bit EVAP: nicht aktiv / läuft / fertig ✔ (Wechsel auf „fertig“ → Log + Vibration).
+- **Tankentlüftungs-Test (seit Fehlerlöschen)** – PID 01 01: offen / fertig ✔ (am 24.12.2026: offen).

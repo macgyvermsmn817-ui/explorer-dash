@@ -417,6 +417,8 @@ const SENSORS = [
   {g:'Abgas & Diagnose'},
   {id:'cat1',    name:'Kat-Temperatur Bank 1', short:'Kat B1', unit:'°C', pid:'3C', f:(a,b)=>(a*256+b)/10-40, min:0, max:1000, warnHi:850, critHi:950, dec:0},
   {id:'cat2',    name:'Kat-Temperatur Bank 2', short:'Kat B2', unit:'°C', pid:'3D', f:(a,b)=>(a*256+b)/10-40, min:0, max:1000, warnHi:850, critHi:950, dec:0},
+  {id:'evapMon', name:'Tankentlüftungs-Test (diese Fahrt)', short:'EVAP-Test', unit:'', pid:'41', f:(a,b,c,d)=>!(c&4)?0:(d&4)?1:2, fmt:'mon', min:0, max:2, normal:[2,2], dec:0, noGauge:true},
+  {id:'evapClr', name:'Tankentlüftungs-Test (seit Fehlerlöschen)', short:'EVAP seit Löschen', unit:'', pid:'01', f:(a,b,c,d)=>!(c&4)?0:(d&4)?1:2, fmt:'monclr', min:0, max:2, normal:[2,2], dec:0, noGauge:true},
   {id:'evap',    name:'Tankdruck (Tankentlüftung)', short:'Tankdruck', unit:'Pa', pid:'32', f:(a,b)=>(((a*256+b)<<16)>>16)/4, min:-3000, max:3000, normal:[0,750], critLo:-1, warnHi:1500, frame:[-1500,1500], dec:0, center:true},
   {id:'faults',  name:'Fehlercodes (alle Steuergeräte)', short:'Fehler', unit:'', dtc:true, fmt:'count', min:0, max:5, dec:0, noGauge:true},
   {id:'misfire', name:'Zündaussetzer (aktueller Zyklus)', short:'Aussetzer', unit:'', mode06:true, min:0, max:50, warnHi:1, critHi:10, dec:0},
@@ -500,7 +502,8 @@ const fmtPrndl = v => {
   return prndlLetter(v);
 };
 const fmtLimit = v => v==null ? '–' : v===0 ? 'frei' : (state.limit.implicit?'≈':'')+v;
-const fmtVal = (s,v) => s.fmt==='time' ? fmtTime(v) : s.fmt==='prndl' ? fmtPrndl(v) : s.fmt==='limit' ? fmtLimit(v) : fmtNum(v, s.dec);
+const fmtMon = v => v==null ? '–' : ['nicht aktiv','läuft','fertig ✔'][v];
+const fmtVal = (s,v) => s.fmt==='mon' ? fmtMon(v) : s.fmt==='monclr' ? (v==null?'–':['n. v.','offen','fertig ✔'][v]) : s.fmt==='time' ? fmtTime(v) : s.fmt==='prndl' ? fmtPrndl(v) : s.fmt==='limit' ? fmtLimit(v) : fmtNum(v, s.dec);
 const fmtTime = s => s==null ? '–' : `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
 
 function render(){
@@ -544,6 +547,11 @@ function setVal(id, v){
   if (v==null || !isFinite(v)) { st.v = null; return; }
   st.v = v;
   if (id==='evap' && !demo) evapTrack(v);
+  if (id==='evapMon' && !demo && st.lastMon!==v){
+    if (st.lastMon!=null || v===2) log('Tankentlüftungs-Test (diese Fahrt): '+fmtMon(v)+(v===2?' – vom Steuergerät abgeschlossen':''));
+    if (v===2 && st.lastMon===1) try{ navigator.vibrate?.([200,100,200,100,200]); }catch(_){}
+    st.lastMon=v;
+  }
   st.min = st.min==null ? v : Math.min(st.min, v);
   st.max = st.max==null ? v : Math.max(st.max, v);
 }
@@ -1346,7 +1354,7 @@ function startDemo(){
     setVal('coolant', Math.min(92, 40+t*1.5)); setVal('tft', Math.min(88, 25+t*1.0)); setVal('oil', Math.min(98,35+t*1.2));
     setVal('iat', 18+3*Math.sin(t/20)); setVal('ambient', 4);
     setVal('vbat', 14.1+0.15*Math.sin(t)); setVal('vecu', 14.0+0.15*Math.sin(t));
-    setVal('timing', 12+10*Math.sin(t/3)); setVal('fuel', 62-t*0.02); setVal('evap', -250+180*Math.sin(t/5)); setVal('runtime', t*4);
+    setVal('timing', 12+10*Math.sin(t/3)); setVal('fuel', 62-t*0.02); setVal('evap', -250+180*Math.sin(t/5)); setVal('evapMon', t>40?2:1); setVal('evapClr', 1); setVal('runtime', t*4);
     setVal('tireFL',2.38); setVal('tireFR',2.41); setVal('tireRR',2.12); setVal('tireRL',2.40); setVal('batSoc',78); setVal('batTemp',12);
     setVal('cat1', Math.min(620, 80+t*6)); setVal('cat2', Math.min(600, 75+t*6)); setVal('misfire',0); state.faults.v=0; state.faults.sev=''; state.faults.info='Motor 0 · andere 0'; setVal('kmClear',4312); setVal('warmups',88);
     setVal('stft1', 4*Math.sin(t*2)); setVal('stft2', 3*Math.cos(t*2)); setVal('ltft1', 3.1); setVal('ltft2', 2.3);
