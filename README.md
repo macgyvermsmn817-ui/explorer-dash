@@ -175,3 +175,5 @@ Ergebnis je Test im Log und im Fehlerprotokoll (auch im geteilten Bericht): **be
 **übermäßiger Unterdruck** (< −2.500 Pa), **nicht beendet** (Motor aus/Verbindung weg). Flache Senken = normale Spülung, werden ignoriert.
 - **Tankentlüftungs-Test (diese Fahrt)** – PID 01 41, Bit EVAP: nicht aktiv / läuft / fertig ✔ (Wechsel auf „fertig“ → Log + Vibration).
 - **Tankentlüftungs-Test (seit Fehlerlöschen)** – PID 01 01: offen / fertig ✔ (am 24.12.2026: offen).
+- **Test durchgefallen (erkannt)**: Setzt das Steuergerät in einer Fahrt das Bit „in diesem Fahrzyklus fehlerhaft“, hält die App das einmal je Fahrt fest (Zeit, Ort, Tankdruck, letzter erkannter Tankentlüftungs-Test) – im Protokoll und im Bericht.
+- Während eines erkannten Tankentlüftungs-Tests wird der Tankdruck jede Runde gelesen (≈1–2 s statt ≈7 s), damit die Belüftungszeit genau gemessen wird.

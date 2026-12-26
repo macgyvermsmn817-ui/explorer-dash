@@ -899,6 +899,7 @@ async function pollLoop(){
     busyRead=true;
     for (const s of fast){ if (!running||paused) break; await readSensor(s); }
     if (cycle%5===0) for (const s of slow){ if (!running||paused) break; await readSensor(s); }
+    else if (evapEp && running && !paused) await readSensor(S.evap);   // während eines Tankentlüftungs-Tests jede Runde lesen → Belüftungszeit auf ~1–2 s genau
     if (cycle%10===0 && running && !paused) await readBcm();
     if (cycle%30===0 && running && !paused) await readMisfire();
     if (cycle%30===15 && running && !paused) await readFaults();
@@ -1139,6 +1140,16 @@ async function dtcHistUpdate(entries, polled){
     h.last=now; h.checks++; h.active=true; h.gone=null; h.kinds=e.kinds||null;
     if (e.status!=null) h.status=e.status;
     if (e.mod==='PCM' && ecuNow) h.ecuNow=ecuNow;
+    // Test in diesem Fahrzyklus durchgefallen (UDS-Bit 1) – einmal je Fahrt festhalten, mit Tankdruck-Kontext
+    if ((e.status??0)&0x02 && h.failSession!==SESSION){
+      h.failSession=SESSION;
+      const ev = EVAP_HIST.length && now-EVAP_HIST[EVAP_HIST.length-1].t < 20*60000 ? evapLine(EVAP_HIST[EVAP_HIST.length-1]) : null;
+      const f={t:now, evap:state.evap?.v!=null?Math.round(state.evap.v):null, lastEvap:ev, speed:state.speed.v};
+      if (GPS.pos) f.gps={lat:+GPS.pos.lat.toFixed(5), lon:+GPS.pos.lon.toFixed(5), road:GPS.road||''};
+      (h.fails=h.fails||[]).push(f); h.fails=h.fails.slice(-20);
+      log(`TEST DURCHGEFALLEN (diese Fahrt): ${key} – ${dtcDesc(e.code)}${f.evap!=null?' · Tankdruck jetzt '+f.evap+' Pa':''}${ev?' · letzter Tankentlüftungs-Test: '+ev:''}`);
+      try{ navigator.vibrate?.([400,150,400,150,400]); }catch(_){}
+    }
     if ((e.status??0)&0x80 && !h.milSnap){
       const ms = Object.assign({t:now}, ecuNow||await ecuCounters());
       if (GPS.pos) ms.gps = {lat:+GPS.pos.lat.toFixed(5), lon:+GPS.pos.lon.toFixed(5), road:GPS.road||''};
@@ -1244,6 +1255,7 @@ function renderDtcHist(){
       ${row('Auftreten', `in ${h.sessions} Fahrt${h.sessions===1?'':'en'}${h.back?` · ${h.back}× wieder aufgetreten (zuletzt ${fmtDT(h.backSnap?.t)})`:''} · ${h.checks}× abgefragt`)}
       ${row('Umstände bei Erkennung', umst)}
       ${row('Ort bei Erkennung', ort)}
+      ${row('Test durchgefallen (erkannt)', (h.fails||[]).length ? `${h.fails.length}× in eigenen Fahrten:<br>`+h.fails.slice(-5).reverse().map(f=>`${fmtDT(f.t)}${f.evap!=null?' · Tankdruck '+f.evap+' Pa':''}${f.gps?` · <a href="https://www.openstreetmap.org/?mlat=${f.gps.lat}&mlon=${f.gps.lon}#map=17/${f.gps.lat}/${f.gps.lon}" target="_blank" rel="noopener">${f.gps.road||'Karte'} ↗</a>`:''}`).join('<br>') : '')}
       ${row('Warnleuchte', milTxt)}
       ${row('Gefahren mit Warnleuchte (Steuergerät)', kmMil ? kmMil+' km' : '')}
       ${row('Seit Fehlerlöschen (Steuergerät)', ecuTxt)}
@@ -1261,6 +1273,7 @@ function histText(){
     L.push(`  Auftreten: ${h.sessions} Fahrt(en), ${h.back} Wiederauftreten, ${h.checks} Abfragen`);
     L.push(`  Bei Erkennung: ${fmtNum(sn.speed)} km/h · ${fmtNum(sn.rpm)} U/min · Kühlmittel ${fmtNum(sn.coolant)} °C · ${fmtNum(sn.vbat,1)} V${sn.prndl?' · Hebel '+sn.prndl:''}${sn.kmClear!=null?' · '+sn.kmClear+' km seit Löschen':''}`);
     if (sn.gps) L.push(`  Ort: ${sn.gps.road||''} https://www.openstreetmap.org/?mlat=${sn.gps.lat}&mlon=${sn.gps.lon}`);
+    for (const f of (h.fails||[]).slice(-10)) L.push(`  Test durchgefallen (erkannt): ${fmtDT(f.t)}${f.evap!=null?' · Tankdruck '+f.evap+' Pa':''}${f.gps?' · '+(f.gps.road||'')+' https://www.openstreetmap.org/?mlat='+f.gps.lat+'&mlon='+f.gps.lon:''}${f.lastEvap?' · letzter Test: '+f.lastEvap:''}`);
     if (h.milSnap){ const m=h.milSnap; L.push(`  Warnleuchte erstmals gesehen: ${fmtDT(m.t)}${m.kmClear!=null?' · '+m.kmClear+' km seit Löschen':''}${m.gps?' · '+(m.gps.road||'')+' https://www.openstreetmap.org/?mlat='+m.gps.lat+'&mlon='+m.gps.lon:''}`); }
     if (h.ecuNow){ const c=h.ecuNow; L.push(`  Steuergerät aktuell (${fmtDT(c.t)}): ${c.kmClear??'–'} km / ${c.warmups??'–'} Warmläufe seit Löschen${c.kmMil?' · '+c.kmMil+' km mit Warnleuchte':''}`); }
     if (h.freeze) L.push(`  Freeze Frame${h.freeze.dtc!==h.code.slice(0,5)?' (von '+h.freeze.dtc+')':''}: ` + h.freeze.v.map(([n,v,u])=>`${n} ${v}${u?' '+u:''}`).join(' · '));
