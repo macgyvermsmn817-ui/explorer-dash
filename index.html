@@ -572,10 +572,10 @@ function status(text, cls){
   $('dstatText').textContent = text; $('ddot').className = cls||'';
   if (cls==='err') $('dstat').classList.add('show');
 }
-const logLines = [];
+const logLines = [], LOG_MAX = 120000;   // ≈ 4 Std. Fahrt (≈ 8 Zeilen/s), ≈ 5 MB im Speicher
 function log(line){
   logLines.push(new Date().toLocaleTimeString('de-DE')+' '+line);
-  if (logLines.length>5000) logLines.splice(0, logLines.length-5000);   // zum Teilen bis 5000 Zeilen behalten
+  if (logLines.length>LOG_MAX+5000) logLines.splice(0, logLines.length-LOG_MAX);   // in Blöcken kürzen (schneller als bei jeder Zeile)
   if (!$('logPanel').hidden) { const el=$('log'); el.textContent = logLines.slice(-300).join('\n'); el.scrollTop = el.scrollHeight; }
 }
 
