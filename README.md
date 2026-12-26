@@ -31,7 +31,7 @@ Dank Service Worker läuft die App nach dem ersten Laden auch **offline**.
 - Einheitliche Farblogik: grün normal/Idealbereich, blau kalt, orange Warnung, rot kritisch (Grenzen pro Sensor im Array `SENSORS`); min/max seit Verbindungsaufbau
 - **Fehlercodes** lesen (Mode 03 gespeichert + Mode 07 vorläufig) – nur lesen, kein Löschen
 - **CSV-Aufzeichnung** (Semikolon, Dezimalkomma → direkt Excel-tauglich), 2 Werte/Sek.
-- **Log**: Rohkommunikation mit dem Adapter zur Fehlersuche – **Kopieren**, **Teilen** (als .txt), **Leeren**; bis 5000 Zeilen gepuffert
+- **Log**: Rohkommunikation mit dem Adapter zur Fehlersuche – **Kopieren**, **Teilen** (als .txt), **Leeren**; bis 120.000 Zeilen gepuffert (≈ 4 Std. Fahrt)
 - Bildschirm bleibt während der Verbindung an (Wake Lock, wird automatisch erneuert)
 - **Automatische Neuverbindung** bei Verbindungsabriss + Wächter (10 s ohne Antwort → Neuaufbau)
 - Demo-Modus zum Testen ohne Auto
